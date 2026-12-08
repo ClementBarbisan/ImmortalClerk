@@ -81,7 +81,7 @@ public class Objects : MonoBehaviour
             go.GetComponentInChildren<Button>().onClick.AddListener(delegate
             {
                 ChooseObject(tmpInt, tech); });
-            Sprite wordSprite = TechImageLibrary.GetWordSprite(_civ.data.TechnologyTree[tech].words.objects[i].name);
+            Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.objects[i].name);
             if (wordSprite != null)
                 go.GetComponentInChildren<Image>().sprite = wordSprite;
             go.transform.SetParent(_panel.transform);
@@ -104,7 +104,7 @@ public class Objects : MonoBehaviour
         currentWord.type = Word.wordType.obj;
         _civ.tmpObject = new Vector4(currentWord.word.value[0], currentWord.word.value[1],
             currentWord.word.value[2],currentWord.word.value[3]);
-        Sprite wordSprite = TechImageLibrary.GetWordSprite(_civ.data.TechnologyTree[tech].words.objects[index].name);
+        Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.objects[index].name);
         if (wordSprite != null)
             go.GetComponentInChildren<Image>().sprite = wordSprite;
         go.transform.localPosition = Vector3.zero;

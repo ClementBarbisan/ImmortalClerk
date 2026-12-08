@@ -48,6 +48,8 @@ public class Civilisation : MonoBehaviour
     private readonly List<JsonParser.Technos> _chronicle = new List<JsonParser.Technos>();
     private TextMeshProUGUI _chronicleText;
     private readonly Dictionary<string, Sprite> _techSprites = new Dictionary<string, Sprite>();
+    private readonly Dictionary<string, Sprite> _wordSprites = new Dictionary<string, Sprite>();
+    private const string WordFolder = "_words";
     private bool _freshStart;
     private RectTransform _researchPanel;
     private readonly Dictionary<string, ResearchItem> _researchItems = new Dictionary<string, ResearchItem>();
@@ -170,10 +172,15 @@ public class Civilisation : MonoBehaviour
         _chronicle.AddRange(data.TechnologyTree.FindAll(x => !string.IsNullOrEmpty(x.story)));
         BuildChroniclePanel();
         UpdateChroniclePanel();
-        if (string.IsNullOrEmpty(data.origin))
+        // Saves from before painting styles have an origin but no style: tell it again to get one.
+        if (string.IsNullOrEmpty(data.origin) || string.IsNullOrEmpty(data.style))
+        {
             Player.Instance.StartCoroutine(TellOrigin());
+        }
         else
+        {
             LoadEmblem();
+        }
         UpdateResearchPanel();
     }
 
@@ -194,6 +201,34 @@ public class Civilisation : MonoBehaviour
     public Sprite GetTechSprite(string techName)
     {
         return TryGetOwnTechSprite(techName, out Sprite sprite) ? sprite : TechImageLibrary.GetStartSprite(techName);
+    }
+
+    /// <summary>
+    /// This civilisation's own image for a word, painted when a sentence created it, else the shared one
+    /// every civilisation starts with.
+    /// </summary>
+    public Sprite GetWordSprite(string wordName)
+    {
+        if (_wordSprites.TryGetValue(wordName, out Sprite sprite) && sprite != null)
+            return sprite;
+        string path = WordImagePath(wordName);
+        if (File.Exists(path))
+        {
+            Texture2D texture = new Texture2D(2, 2);
+            if (texture.LoadImage(File.ReadAllBytes(path)))
+            {
+                sprite = TechImageLibrary.ToSprite(texture);
+                _wordSprites[wordName] = sprite;
+                return sprite;
+            }
+            Destroy(texture);
+        }
+        return TechImageLibrary.GetWordSprite(wordName);
+    }
+
+    private string WordImagePath(string wordName)
+    {
+        return TechImageGenerator.ImagePath(gameObject.name, Path.Combine(WordFolder, wordName));
     }
 
     private bool TryGetOwnTechSprite(string techName, out Sprite sprite)
@@ -402,10 +437,11 @@ public class Civilisation : MonoBehaviour
 
     /// <summary>
     /// Starts generating this civilisation's image for a technology it begins to research:
-    /// the chronicler first writes how it came to it, then its image is painted from that story
-    /// and the images of the technologies it comes from.
+    /// the chronicler first writes how it came to it, then its image is painted from that story,
+    /// over this civilisation's images of the words of the sentence that led to it.
     /// </summary>
-    private void RequestTechImage(JsonParser.Technos tech, List<string> parentTechs, string phrase)
+    private void RequestTechImage(JsonParser.Technos tech, List<string> parentTechs, string phrase,
+        List<string> sentence)
     {
         tech.imagePhrase = phrase;
         if (!_imageGenerator.enabled)
@@ -423,10 +459,8 @@ public class Civilisation : MonoBehaviour
                 parentPhrases.Add(parent.imagePhrase);
             if (parent != null && !string.IsNullOrEmpty(parent.story))
                 context.history.Add(parent.name + ": " + parent.story);
-            Sprite parentImage = GetTechSprite(parentName);
-            if (parentImage != null)
-                parentImages.Add(parentImage);
         }
+        parentImages.AddRange(SentenceImages(sentence));
         // Plus the latest entry of this civilisation's chronicle, if it isn't already there.
         if (_chronicle.Count > 0)
         {
@@ -438,7 +472,7 @@ public class Civilisation : MonoBehaviour
 
         // Taken now: the values just changed by these words are part of how the tech was learned.
         string fallbackPrompt = _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases, _currentValues,
-            parentImages.Count > 0);
+            parentImages.Count > 0, data.style);
         // Run on the Player: civilisations get deactivated while another one is open, which would stop the coroutine.
         Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages));
     }
@@ -462,7 +496,7 @@ public class Civilisation : MonoBehaviour
                 Notifications.Instance.TimeVisible += 2.5f;
                 Notifications.Instance.AddText(context.civilisation + " tells the story of " + techName + ".");
             }
-            prompt = _imageGenerator.BuildScenePrompt(story.image);
+            prompt = _imageGenerator.BuildScenePrompt(story.image, this != null ? data.style : null);
             Debug.Log("[Chronicle] " + context.civilisation + " — " + techName + ": " + story.story +
                       "\nImage: " + story.image);
         });
@@ -497,19 +531,20 @@ public class Civilisation : MonoBehaviour
         }
         StoryInterpreter.Context context = BuildStoryContext(string.Join(", ", knowledge), string.Join(", ", words));
         context.origin = true;
-        context.knowledge = knowledge;
         StoryInterpreter.Story origin = null;
         yield return _storyInterpreter.Interpret(context, story => origin = story);
         if (origin == null || this == null)
             yield break;
 
         data.origin = origin.story;
+        data.style = origin.style;
         UpdateChroniclePanel();
         Notifications.Instance.gameObject.SetActive(true);
         Notifications.Instance.TimeVisible += 2.5f;
         Notifications.Instance.AddText(context.civilisation + " tells of its origins.");
         Debug.Log("[Chronicle] " + context.civilisation + " — origins: " + origin.story +
-                  "\nLand: " + context.land + "\nNeighbours: " + context.neighbours + "\nEmblem: " + origin.image);
+                  "\nLand: " + context.land + "\nNeighbours: " + context.neighbours + "\nEmblem: " + origin.image +
+                  "\nPainting style: " + origin.style);
 
         if (!_imageGenerator.enabled)
             yield break;
@@ -517,35 +552,12 @@ public class Civilisation : MonoBehaviour
 
         // The emblem goes on the civilisation's button on the map.
         yield return _imageGenerator.Generate("emblem of " + context.civilisation,
-            _imageGenerator.BuildScenePrompt(origin.image), new List<Sprite>(),
+            _imageGenerator.BuildScenePrompt(origin.image, data.style), new List<Sprite>(),
             TechImageGenerator.ImagePath(folder, EmblemName), texture =>
             {
                 if (this != null)
                     ShowEmblem(TechImageLibrary.ToSprite(texture));
             });
-
-        // Its own version of each first knowledge, grown from the image every civilisation starts with.
-        foreach (string techName in knowledge)
-        {
-            string scene = origin.knowledgeScenes.TryGetValue(techName, out string written)
-                ? written
-                : "A symbol for " + techName + ", painted by a people of this land. " + context.land;
-            List<Sprite> parents = new List<Sprite>();
-            Sprite shared = TechImageLibrary.GetStartSprite(techName);
-            if (shared != null)
-                parents.Add(shared);
-            string name = techName;
-            yield return _imageGenerator.Generate(name + " of " + context.civilisation,
-                _imageGenerator.BuildScenePrompt(scene), parents, TechImageGenerator.ImagePath(folder, name),
-                texture =>
-                {
-                    Sprite sprite = TechImageLibrary.ToSprite(texture);
-                    if (this != null)
-                        _techSprites[name] = sprite;
-                    // Refreshes the lists, the research row and the word keeper.
-                    TechImageLibrary.SetLatestSprite(name, sprite);
-                });
-        }
     }
 
     private const string EmblemName = "_emblem";
@@ -686,8 +698,11 @@ public class Civilisation : MonoBehaviour
         tmpSubject = Vector4.zero;
         tmpVerb = Vector4.zero;
 
+        List<string> sentence = GetSentenceWords();
+        string newWord = null;
         if (_techFound)
         {
+            HashSet<string> usableBefore = UsableWords();
             if (_trustIndice.value > 50f)
             {
                 if (tmpStruct.words.subjects.Count > 0)
@@ -703,9 +718,17 @@ public class Civilisation : MonoBehaviour
             data.TechnologyTree[techIndex] = tmpStruct;
             Player.Instance.data.TechnologyTree[techIndex] = tmpStructPlayer;
             // Uses the values just updated by these words, so the image reflects how the tech was learned.
-            RequestTechImage(tmpStruct, wordTechs, GetWordPhrase());
+            foreach (string word in UsableWords())
+            {
+                if (!usableBefore.Contains(word))
+                    newWord = word;
+            }
+            RequestTechImage(tmpStruct, wordTechs, GetWordPhrase(), sentence);
             UpdateResearchPanel();
         }
+        // Every civilisation can use the new word: each paints it over its own images of this sentence.
+        if (newWord != null)
+            PaintNewWordEverywhere(newWord, data.TechnologyTree[techIndex].name, sentence);
 
         if (_trustIndice.value < 2f)
         {
@@ -732,6 +755,110 @@ public class Civilisation : MonoBehaviour
         {
             Destroy(_words[i].gameObject);
         }
+    }
+
+    /// <summary>The words in the result panel, subject, verb then object.</summary>
+    private List<string> GetSentenceWords()
+    {
+        List<string> sentence = new List<string>();
+        foreach (Word.wordType type in new[] { Word.wordType.subject, Word.wordType.verb, Word.wordType.obj })
+        {
+            foreach (Word word in _words)
+            {
+                if (word.type == type)
+                    sentence.Add(word.word.name);
+            }
+        }
+        return sentence;
+    }
+
+    /// <summary>The words the player can use (they're shared by every civilisation).</summary>
+    private static HashSet<string> UsableWords()
+    {
+        HashSet<string> usable = new HashSet<string>();
+        foreach (JsonParser.Technos tech in Player.Instance.data.TechnologyTree)
+        {
+            foreach (JsonParser.Word word in tech.words.subjects) if (word.useable) usable.Add(word.name);
+            foreach (JsonParser.Word word in tech.words.verbs) if (word.useable) usable.Add(word.name);
+            foreach (JsonParser.Word word in tech.words.objects) if (word.useable) usable.Add(word.name);
+        }
+        return usable;
+    }
+
+    /// <summary>This civilisation's images of a sentence's words.</summary>
+    private List<Sprite> SentenceImages(List<string> sentence)
+    {
+        List<Sprite> images = new List<Sprite>();
+        foreach (string word in sentence)
+        {
+            Sprite sprite = GetWordSprite(word);
+            if (sprite != null)
+                images.Add(sprite);
+        }
+        return images;
+    }
+
+    /// <summary>
+    /// A sentence created a new word (in a civilisation or with the word keeper): every civilisation paints
+    /// its own image of it, over its images of the sentence's words, and the shared image the word keeper
+    /// shows is painted over the shared images of those words.
+    /// </summary>
+    public static void PaintNewWordEverywhere(string wordName, string techName, List<string> sentence)
+    {
+        Civilisation[] civilisations = FindObjectsByType<Civilisation>(FindObjectsInactive.Include,
+            FindObjectsSortMode.None);
+        if (civilisations.Length == 0 || !civilisations[0]._imageGenerator.enabled)
+            return;
+        Debug.Log("[Chronicle] New word \"" + wordName + "\" from \"" + string.Join(" ", sentence) + "\".");
+        foreach (Civilisation civ in civilisations)
+            Player.Instance.StartCoroutine(civ.PaintNewWord(wordName, techName, sentence));
+        Player.Instance.StartCoroutine(civilisations[0].PaintSharedNewWord(wordName, techName, sentence));
+    }
+
+    /// <summary>
+    /// Paints this civilisation's image of a new word: the chronicler describes a picture showing literally
+    /// what it means, in this people's land and story and from the sentence that created it, and it's painted
+    /// over this civilisation's images of that sentence's words.
+    /// </summary>
+    private IEnumerator PaintNewWord(string wordName, string techName, List<string> sentence)
+    {
+        List<Sprite> images = SentenceImages(sentence);
+        StoryInterpreter.Context context = BuildStoryContext(techName, wordName);
+        if (!string.IsNullOrEmpty(data.origin))
+            context.history.Add("origins: " + data.origin);
+        context.history.Add("the word \"" + wordName + "\" was born from the sentence \"" +
+                            string.Join(" ", sentence) + "\"");
+        string style = data.style;
+        Dictionary<string, string> scenes = null;
+        yield return _storyInterpreter.DescribeWords(context, new List<string> { wordName }, written => scenes = written);
+        if (this == null)
+            yield break;
+
+        string prompt = scenes.TryGetValue(wordName, out string scene)
+            ? _imageGenerator.BuildScenePrompt(scene, style)
+            : _imageGenerator.BuildCivWordPrompt(wordName, techName, style);
+        yield return _imageGenerator.Generate(wordName + " of " + context.civilisation, prompt, images,
+            WordImagePath(wordName), texture =>
+            {
+                if (this != null)
+                    _wordSprites[wordName] = TechImageLibrary.ToSprite(texture);
+            });
+    }
+
+    /// <summary>The word keeper's image of a new word, over the shared images of the sentence's words.</summary>
+    private IEnumerator PaintSharedNewWord(string wordName, string techName, List<string> sentence)
+    {
+        List<Sprite> images = new List<Sprite>();
+        foreach (string word in sentence)
+        {
+            Sprite sprite = TechImageLibrary.GetWordSprite(word);
+            if (sprite != null)
+                images.Add(sprite);
+        }
+        string path = Path.Combine(TechImageGenerator.ImageFolder("_sentences"), wordName + ".png");
+        yield return _imageGenerator.Generate(wordName + " (shared)",
+            _imageGenerator.BuildCivWordPrompt(wordName, techName, null), images, path,
+            texture => TechImageLibrary.SetWordSprite(wordName, TechImageLibrary.ToSprite(texture, true)));
     }
 
     /// <summary>

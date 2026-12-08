@@ -10,9 +10,10 @@ using UnityEngine.Networking;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// Generates a civilisation's own image for each technology it researches, with FLUX.1 [schnell]
+/// Generates a civilisation's own image for each technology it researches, with SD-Turbo
 /// running in a local Forge server (started with --api). The images of the parent technologies are
 /// blended and used as the img2img source, so every new technology grows out of the ones before it.
+/// SD-Turbo (about 1 B parameters) is small enough to stay on an 8 GB GPU next to Unity, so an image takes a few seconds.
 /// </summary>
 [Serializable]
 public class TechImageGenerator
@@ -22,13 +23,14 @@ public class TechImageGenerator
     public string serverUrl = "http://127.0.0.1:7860";
 
     [Header("Model files (in Forge's models folders)")]
-    public string checkpointFile = "flux1-schnell-Q3_K_S.gguf";
-    [Tooltip("VAE and text encoders Forge needs next to a GGUF Flux model.")]
-    public string[] moduleFiles = { "ae.safetensors", "clip_l.safetensors", "t5xxl_fp8_e4m3fn.safetensors" };
+    [Tooltip("In forge/webui/models/Stable-diffusion. SD-Turbo holds its own VAE and text encoder.")]
+    public string checkpointFile = "sd_turbo.safetensors";
+    [Tooltip("Extra VAE or text encoder files the checkpoint needs (a GGUF Flux model needs them; SD-Turbo doesn't).")]
+    public string[] moduleFiles = { };
 
     [Header("Prompt")]
     [TextArea] public string styleDescription =
-        "an ancient hand-painted symbol, one single centered motif on a plain background, no text or letters";
+        "an ancient hand-painted picture, clear and literal, one subject on a plain background, no text or letters";
     [Tooltip("What a civilisation leaning towards religion values; used for its two strongest leanings.")]
     public string religionStyle = "sacred rituals, temples and mystic signs";
     public string socialStyle = "crowds, festivals and shared villages";
@@ -36,15 +38,21 @@ public class TechImageGenerator
     public string conquestStyle = "weapons, banners and fortifications";
 
     [Header("Generation")]
-    [Tooltip("Tech images show at about 120 px in game.")]
+    [Tooltip("Tech images show at about 120 px in game. SD-Turbo is trained at 512.")]
     public int imageSize = 512;
-    [Tooltip("FLUX.1 [schnell] is made for 1 to 4 steps.")]
+    [Tooltip("SD-Turbo is made for 1 to 4 steps. img2img runs steps x denoising strength of them.")]
     public int steps = 4;
-    [Tooltip("How far a new image may move away from the blended parent images (0 = copy, 1 = ignore them).")]
-    [Range(0f, 1f)] public float denoisingStrength = 0.75f;
-    [Tooltip("GPU memory (MB) Forge keeps free for generating. Higher keeps less of the model on the GPU: slightly " +
-             "slower steps, but no 10x stalls when Unity and other apps also use the 8 GB GPU.")]
-    public int gpuReserveMb = 3072;
+    public string samplerName = "Euler a";
+    public string scheduler = "SGM Uniform";
+    [Tooltip("How far a new image may move away from the blended sentence images (0 = copy, 1 = ignore them). " +
+             "0.6 keeps their layout and colours; with SD-Turbo's 4 steps, 0.75 and up all give the same image, " +
+             "where they barely show.")]
+    [Range(0f, 1f)] public float denoisingStrength = 0.6f;
+    [Tooltip("GPU memory (MB) Forge keeps free for generating. 512 px images need little; higher keeps less " +
+             "of the model on the GPU, which makes every image slower.")]
+    public int gpuReserveMb = 1024;
+    [Tooltip("An image taking longer than this is logged as a warning (the first one also loads the model).")]
+    public float targetSeconds = 20f;
     public int timeoutSeconds = 600;
     [Tooltip("How long to keep retrying while the server is still starting up.")]
     public int serverStartupWaitSeconds = 300;
@@ -69,23 +77,52 @@ public class TechImageGenerator
     /// the civilisation's strongest leanings and the shared style.
     /// </summary>
     public string BuildPrompt(string techName, string phrase, List<string> parentPhrases, Vector4 civValues,
-        bool hasReferences)
+        bool hasReferences, string painterStyle = null)
     {
-        StringBuilder prompt = new StringBuilder("One symbol for ").Append(techName);
+        StringBuilder prompt = new StringBuilder("A picture that shows ");
         if (!string.IsNullOrEmpty(phrase))
-            prompt.Append(", showing ").Append(phrase);
+            prompt.Append(phrase).Append(" literally, the discovery of ").Append(techName);
+        else
+            prompt.Append(techName).Append(" literally, people using it");
         prompt.Append(". ");
         if (parentPhrases.Count > 0)
             prompt.Append("It grew out of ").Append(string.Join(" and ", parentPhrases)).Append(". ");
-        prompt.Append(DescribeLeanings(civValues)).Append(' ');
+        prompt.Append(DescribeLeanings(civValues));
+        prompt.Append(PainterSentence(painterStyle)).Append(' ');
         prompt.Append("Style: ").Append(styleDescription).Append('.');
         return prompt.ToString();
     }
 
-    /// <summary>Image prompt from the chronicler's description of the scene, in the shared style.</summary>
-    public string BuildScenePrompt(string scene)
+    /// <summary>
+    /// Image prompt from the chronicler's description of the scene, painted the way this civilisation paints
+    /// (from its origin story, if it has one yet), in the shared style.
+    /// </summary>
+    public string BuildScenePrompt(string scene, string painterStyle = null)
     {
-        return scene.Trim() + " Style: " + styleDescription + ".";
+        return scene.Trim() + PainterSentence(painterStyle) + " Style: " + styleDescription + ".";
+    }
+
+    /// <summary>
+    /// Image prompt for one of a civilisation's own word cards when the chronicler couldn't describe it,
+    /// painted its way.
+    /// </summary>
+    public string BuildCivWordPrompt(string wordName, string techName, string painterStyle)
+    {
+        return BuildScenePrompt(LiteralWordScene(wordName, techName), painterStyle);
+    }
+
+    private static string LiteralWordScene(string wordName, string techName)
+    {
+        return "A picture that shows literally what the word \"" + wordName + "\" means, in the world of " +
+               techName + ".";
+    }
+
+    private static string PainterSentence(string painterStyle)
+    {
+        if (string.IsNullOrWhiteSpace(painterStyle))
+            return "";
+        string style = painterStyle.Trim();
+        return " Colours and materials: " + style + (style.EndsWith(".") ? "" : ".");
     }
 
     /// <summary>The civilisation's two strongest leanings, as a sentence.</summary>
@@ -115,16 +152,15 @@ public class TechImageGenerator
         foreach (JsonParser.Word word in tech.words.subjects) words.Add(word.name);
         foreach (JsonParser.Word word in tech.words.verbs) words.Add(word.name);
         foreach (JsonParser.Word word in tech.words.objects) words.Add(word.name);
-        string prompt = "One symbol for " + tech.name;
+        string prompt = "A picture that shows " + tech.name + " literally, people practising it";
         if (words.Count > 0)
-            prompt += ", evoking " + string.Join(", ", words);
+            prompt += ", with " + string.Join(", ", words);
         return prompt + ". Style: " + styleDescription + ".";
     }
 
     private string BuildWordPrompt(string wordName, string techName)
     {
-        return "One symbol for the word \"" + wordName + "\", from the idea of " + techName +
-               ". Style: " + styleDescription + ".";
+        return LiteralWordScene(wordName, techName) + " Style: " + styleDescription + ".";
     }
 
     // ---------------------------------------------------------------- Shared images
@@ -267,12 +303,17 @@ public class TechImageGenerator
         }
         body.prompt = prompt;
         body.steps = steps;
+        body.sampler_name = samplerName;
+        body.scheduler = scheduler;
         body.width = imageSize;
         body.height = imageSize;
 
         Reply reply = new Reply();
         string json = JsonUtility.ToJson(body);
+        // Includes waiting behind other images in Forge's queue: that's how long the player waits.
+        float started = Time.realtimeSinceStartup;
         yield return Send(() => PostJson(url + endpoint, json), reply, giveUpTime);
+        float seconds = Time.realtimeSinceStartup - started;
         if (!reply.ok)
         {
             Warn("Forge couldn't generate " + label + " (" + reply.Describe() + "). " +
@@ -296,12 +337,18 @@ public class TechImageGenerator
         }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
         File.WriteAllBytes(outputPath, png);
+        string timing = "[TechImageGenerator] " + label + ": " + seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
+        if (seconds > targetSeconds)
+            Debug.LogWarning(timing + ", over the " + targetSeconds + " s target. Is something else using the GPU?");
+        else
+            Debug.Log(timing);
         onDone(texture);
     }
 
     /// <summary>
-    /// Points Forge at the Flux schnell checkpoint and its VAE and text encoders, once per session.
+    /// Points Forge at the checkpoint and any extra VAE or text encoders it needs, once per session.
     /// Forge wants the modules' full paths, so they're looked up from its module list.
+    /// Forge loads the checkpoint on the first image, so that one takes longer.
     /// </summary>
     private IEnumerator SelectModel(string url, float giveUpTime)
     {
@@ -332,12 +379,19 @@ public class TechImageGenerator
         for (int i = 0; i < paths.Count; i++)
             options.Append(i > 0 ? "," : "").Append('"').Append(EscapeJson(paths[i])).Append('"');
         options.Append("]}");
+
+        // Forge lists the checkpoints it found at startup, and it keeps running between sessions:
+        // a checkpoint added since then is only known after a refresh.
+        Reply refresh = new Reply();
+        yield return Send(() => PostJson(url + "/sdapi/v1/refresh-checkpoints", "{}"), refresh, 0f);
+
         Reply set = new Reply();
         string body = options.ToString();
         yield return Send(() => PostJson(url + "/sdapi/v1/options", body), set, 0f);
         if (!set.ok)
         {
-            Warn("Forge refused the Flux schnell model settings (" + set.Describe() + ").");
+            Warn("Forge refused the model settings (" + set.Describe() + "). " +
+                 "Is " + checkpointFile + " in forge/webui/models/Stable-diffusion?");
             yield break;
         }
         _modelSelected = true;
@@ -354,11 +408,10 @@ public class TechImageGenerator
         public string prompt;
         public string negative_prompt = "";
         public int steps;
-        // Flux schnell is guidance-distilled: no classifier-free guidance.
+        // SD-Turbo is distilled to work without classifier-free guidance (1 = off).
         public float cfg_scale = 1f;
-        public float distilled_cfg_scale = 3.5f;
-        public string sampler_name = "Euler";
-        public string scheduler = "Simple";
+        public string sampler_name;
+        public string scheduler;
         public int width;
         public int height;
         public long seed = -1;

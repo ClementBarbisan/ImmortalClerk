@@ -63,3 +63,6 @@ Immortal/
 
 # Local Stable Diffusion server (Forge), installed next to the project
 /forge/
+
+# Local story model server (Ollama), installed next to the project
+/ollama/

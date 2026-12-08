@@ -171,6 +171,9 @@ public class WordKeeper : MonoBehaviour
                     Notifications.Instance.gameObject.SetActive(true);
                     Notifications.Instance.TimeVisible += 2.5f;
                     Notifications.Instance.AddText("You found a new word : " + _currentWord.name);
+                    // Its images are painted over the images of the sentence that showed it.
+                    Civilisation.PaintNewWordEverywhere(_currentWord.name, _result.name,
+                        new List<string> { _currentSubject.name, _currentVerb.name, _currentObject.name });
                     Player.Instance.data = _data;
                     Player.Instance.wordKeep = true;
                     Player.Instance.lastTurn = Player.Instance.turn;

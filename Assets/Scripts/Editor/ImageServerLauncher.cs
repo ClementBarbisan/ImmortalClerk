@@ -7,7 +7,7 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 
 /// <summary>
-/// Starts the local Forge server (FLUX.1 schnell image generation) when entering Play mode,
+/// Starts the local Forge server (SD-Turbo image generation) when entering Play mode,
 /// if it isn't already running. It keeps running after Play mode ends, so later sessions don't wait
 /// for the model to load again. Settings are per machine (EditorPrefs), under Tools > Image Server.
 /// </summary>
@@ -53,7 +53,8 @@ public static class ImageServerLauncher
 
     private const string OllamaFolderKey = "ImmortalClerk.Ollama.Folder";
     private const string OllamaProcessIdKey = "ImmortalClerk.Ollama.ProcessId";
-    private const int OllamaPort = 11434;
+    /// <summary>Not Ollama's usual 11434: an Ollama installed on the machine may already hold it, without our models.</summary>
+    private const int OllamaPort = 11435;
 
     /// <summary>Portable Ollama folder (the one holding ollama.exe). Defaults to "ollama" next to Assets.</summary>
     private static string OllamaFolder
@@ -63,7 +64,7 @@ public static class ImageServerLauncher
         set => EditorPrefs.SetString(OllamaFolderKey, value);
     }
 
-    /// <summary>Starts Ollama for the story interpreter: on the CPU, with its models kept in its own folder.</summary>
+    /// <summary>Starts Ollama for the story interpreter, with its models kept in its own folder.</summary>
     [MenuItem("Tools/Image Server/Start Story Server")]
     public static void StartStoryServer()
     {
@@ -81,7 +82,6 @@ public static class ImageServerLauncher
         {
             string arguments = "/c set \"OLLAMA_MODELS=" + Path.Combine(folder, "models") + "\"" +
                                " && set \"OLLAMA_HOST=" + Host + ":" + OllamaPort + "\"" +
-                               " && set \"CUDA_VISIBLE_DEVICES=-1\"" +
                                " && \"" + Path.Combine(folder, "ollama.exe") + "\" serve";
             Process process = Process.Start(new ProcessStartInfo("cmd.exe", arguments)
             {

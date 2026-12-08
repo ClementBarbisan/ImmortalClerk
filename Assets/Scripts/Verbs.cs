@@ -84,7 +84,7 @@ public class Verbs : MonoBehaviour
             go.GetComponentInChildren<Button>().onClick.AddListener(delegate
             {
                 ChooseVerb(tmpInt, tech); });
-            Sprite wordSprite = TechImageLibrary.GetWordSprite(_civ.data.TechnologyTree[tech].words.verbs[i].name);
+            Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.verbs[i].name);
             if (wordSprite != null)
                 go.GetComponentInChildren<Image>().sprite = wordSprite;
             go.transform.SetParent(_panel.transform);
@@ -108,7 +108,7 @@ public class Verbs : MonoBehaviour
         currentWord.type = Word.wordType.verb;
         _civ.tmpVerb = new Vector4(currentWord.word.value[0], currentWord.word.value[1],
             currentWord.word.value[2],currentWord.word.value[3]);
-        Sprite wordSprite = TechImageLibrary.GetWordSprite(_civ.data.TechnologyTree[tech].words.verbs[index].name);
+        Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.verbs[index].name);
         if (wordSprite != null)
             go.GetComponentInChildren<Image>().sprite = wordSprite;
         go.transform.localPosition = Vector3.zero;

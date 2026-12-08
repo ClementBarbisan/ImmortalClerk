@@ -28,6 +28,8 @@ public class JsonParser : MonoBehaviour
         public List<JsonParser.Technos> TechnologyTree;
         /// <summary>How this civilisation settled its land, written by the chronicler at the start of a game.</summary>
         public string origin;
+        /// <summary>How this civilisation paints, from its origin story: every image it makes is in this style.</summary>
+        public string style;
     };
 
     [Serializable]
