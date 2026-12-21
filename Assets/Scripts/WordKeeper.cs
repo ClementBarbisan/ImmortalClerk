@@ -61,6 +61,7 @@ public class WordKeeper : MonoBehaviour
 
     private void Start()
     {
+        Word.MakeRoomForCaptions(transform);
         _civ = ChooseCivilisation();
         if (_civ == null)
         {
@@ -141,7 +142,8 @@ public class WordKeeper : MonoBehaviour
             Destroy(gameObject);
             return;
         }
-        GameObject subject = Instantiate(_prefabTechno, Vector3.zero, Quaternion.identity, _posSubject);
+        GameObject subject = Instantiate(_prefabTechno, _posSubject.position, Quaternion.identity, _posSubject);
+        Word.PlaceCaption(subject);
         subject.transform.localPosition = Vector3.zero;
         subject.transform.localScale = Vector3.one;
 
@@ -150,7 +152,8 @@ public class WordKeeper : MonoBehaviour
         Sprite subjectSprite = _civ.GetWordSprite(_currentSubject.name);
         if (subjectSprite != null)
             subject.GetComponentInChildren<Image>().sprite = subjectSprite;
-        GameObject verb = Instantiate(_prefabTechno, Vector3.zero, Quaternion.identity, _posVerb);
+        GameObject verb = Instantiate(_prefabTechno, _posVerb.position, Quaternion.identity, _posVerb);
+        Word.PlaceCaption(verb);
         verb.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentVerb.name : "";
         verb.transform.localPosition = Vector3.zero;
         verb.transform.localScale = Vector3.one;
@@ -158,7 +161,8 @@ public class WordKeeper : MonoBehaviour
         Sprite verbSprite = _civ.GetWordSprite(_currentVerb.name);
         if (verbSprite != null)
             verb.GetComponentInChildren<Image>().sprite = verbSprite;
-        GameObject obj = Instantiate(_prefabTechno, Vector3.zero, Quaternion.identity, _posObject);
+        GameObject obj = Instantiate(_prefabTechno, _posObject.position, Quaternion.identity, _posObject);
+        Word.PlaceCaption(obj);
         obj.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentObject.name : "";
         obj.transform.localPosition = Vector3.zero;
         obj.transform.localScale = Vector3.one;
@@ -171,6 +175,7 @@ public class WordKeeper : MonoBehaviour
             if (!_data.TechnologyTree[i].learned)
                 continue;
             GameObject go = Instantiate(_prefabConcept, Vector3.zero, Quaternion.identity, _panelConcept.transform);
+            Word.PlaceCaption(go);
             go.transform.localScale = Vector3.one;
 
             if (_data.TechnologyTree[i].name == _result.name)
@@ -210,7 +215,7 @@ public class WordKeeper : MonoBehaviour
 
                     Notifications.Instance.gameObject.SetActive(true);
                     Notifications.Instance.TimeVisible += 2.5f;
-                    Notifications.Instance.AddText(_civ.gameObject.name + " learns a new word : " + _currentWord.name);
+                    Notifications.Instance.AddText(_civ.DisplayName + " learns a new word : " + _currentWord.name);
                     // Only this civilisation learns it; its image is painted over its images of the sentence.
                     _civ.LearnWord(_currentWord.name, _result.name,
                         new List<string> { _currentSubject.name, _currentVerb.name, _currentObject.name });

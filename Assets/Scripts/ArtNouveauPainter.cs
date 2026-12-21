@@ -37,7 +37,21 @@ public static class ArtNouveauPainter
     public static Sprite ScreenFrame => _screenFrame != null ? _screenFrame : _screenFrame = MakeFrame(256, 96, 3.4f, true, 0.35f);
     public static Sprite Bar => _bar != null ? _bar : _bar = MakeBar();
 
-    private static Sprite _tube, _liquid, _gauge;
+    private static Sprite _tube, _liquid, _gauge, _toast;
+
+    /// <summary>A notification's background: deep teal edged in gold, with small curls at its ends.</summary>
+    public static Sprite Toast => _toast != null ? _toast : _toast = MakeToast();
+
+    private static Sprite MakeToast()
+    {
+        const int w = 64, h = 32;
+        Canvas2D c = new Canvas2D(w, h);
+        c.FillRoundRect(1, 1, w - 1, h - 1, 9, (u, v) => Shade(new Color(DeepTeal.r, DeepTeal.g, DeepTeal.b, 0.92f),
+            0.9f + 0.25f * (1f - v)));
+        c.StrokeRoundRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, 8.5f, 1.6f, Gold);
+        c.StrokeRoundRect(4.5f, 4.5f, w - 4.5f, h - 4.5f, 5.5f, 0.6f, new Color(LightGold.r, LightGold.g, LightGold.b, 0.5f));
+        return c.ToSprite("Art Nouveau toast", 12);
+    }
     private static readonly Dictionary<string, Sprite> Emblems = new Dictionary<string, Sprite>();
 
     /// <summary>The glass of a gauge (white: tinted by the Image colour).</summary>
@@ -62,7 +76,8 @@ public static class ArtNouveauPainter
     {
         return sprite != null && (sprite == _panel || sprite == _button || sprite == _frame ||
                                   sprite == _screenFrame || sprite == _bar || sprite == _tube ||
-                                  sprite == _liquid || sprite == _gauge || Emblems.ContainsValue(sprite));
+                                  sprite == _liquid || sprite == _gauge || sprite == _toast ||
+                                  Emblems.ContainsValue(sprite));
     }
 
     /// <summary>The colour made lighter or darker, keeping its alpha.</summary>

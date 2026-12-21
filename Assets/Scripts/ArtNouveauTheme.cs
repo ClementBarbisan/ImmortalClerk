@@ -19,7 +19,7 @@ public class ArtNouveauTheme : MonoBehaviour
     [Tooltip("Body font (everything else), from the fonts installed on the computer, first found wins.")]
     public string[] bodyFonts = { "Palatino Linotype", "Book Antiqua", "Georgia", "Cambria" };
     [Tooltip("Seconds between two looks for new UI to dress.")]
-    public float scanInterval = 0.25f;
+    public float scanInterval = 0.1f;
     [Tooltip("Draws an ornate gilded frame around the whole screen.")]
     public bool screenFrame = true;
     [Tooltip("Moves elements that sit on the screen frame or on a panel's ornate border inwards.")]
@@ -77,8 +77,20 @@ public class ArtNouveauTheme : MonoBehaviour
                 if (_done.Add(image.GetInstanceID()))
                     StyleImage(image);
             foreach (TMP_Text text in canvas.GetComponentsInChildren<TMP_Text>(true))
+            {
                 if (_done.Add(text.GetInstanceID()))
                     StyleText(text);
+                if (text.CompareTag("Turn"))
+                {
+                    text.color = Color.black;
+                    text.fontSize = 36;
+                }
+                else if (text.CompareTag("Notifications"))
+                {
+                    text.color = Notifications.Instance.textColor;
+                    text.fontSize = Notifications.Instance.fontSize;
+                }
+            }
             if (keepOffBorders)
                 KeepOffBorders(canvas);
         }
@@ -266,7 +278,6 @@ public class ArtNouveauTheme : MonoBehaviour
     private void StyleImage(Image image)
     {
         if (image.name.StartsWith("Art Nouveau") || image.GetComponent<Mask>() != null ||
-            image.GetComponentInParent<Notifications>(true) != null ||
             image.GetComponentInParent<BiomeMap>() != null)
             return;
 
@@ -503,7 +514,10 @@ public class ArtNouveauTheme : MonoBehaviour
             }
             return;
         }
-        bool onButton = text.GetComponentInParent<Button>() != null || OnSprite(text, ArtNouveauPainter.Button);
+        // A picture card's name sits under it, on whatever is behind the card: only text on a teal button is ivory.
+        Button button = text.GetComponentInParent<Button>();
+        bool pictureCard = button != null && button.transform.Find("Art Nouveau frame") != null;
+        bool onButton = (button != null && !pictureCard) || OnSprite(text, ArtNouveauPainter.Button);
         bool onPanel = !onButton && OnSprite(text, ArtNouveauPainter.Panel);
         TMP_FontAsset font = onButton || text.fontSize >= 30f ? _displayFont : _bodyFont;
         if (font != null)

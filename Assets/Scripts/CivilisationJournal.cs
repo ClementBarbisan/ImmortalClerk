@@ -85,7 +85,7 @@ public class CivilisationJournal : MonoBehaviour
             BuildWindow();
         _window.SetActive(true);
         _window.transform.SetAsLastSibling();
-        _title.text = "Journal of " + _civ.gameObject.name;
+        _title.text = "Journal of " + _civ.DisplayName;
         BuildEntries();
     }
 

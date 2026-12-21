@@ -58,12 +58,12 @@ public class Player : MonoBehaviour
         rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
         rect.pivot = new Vector2(0f, 0.5f);
         rect.anchoredPosition = new Vector2(92f, -64f);
-        rect.sizeDelta = new Vector2(100f, 40f);
+        rect.sizeDelta = new Vector2(150f, 50f);
         year.alignment = TextAlignmentOptions.MidlineLeft;
         year.textWrappingMode = TextWrappingModes.NoWrap;
         year.enableAutoSizing = true;
         year.fontSizeMin = 12f;
-        year.fontSizeMax = 24f;
+        year.fontSizeMax = 36f;
     }
 
     private void Awake()

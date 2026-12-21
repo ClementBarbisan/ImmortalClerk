@@ -14,6 +14,11 @@ using Random = UnityEngine.Random;
 public class Civilisation : MonoBehaviour
 {
     public JsonParser.Data data;
+
+    /// <summary>
+    /// The name players see. The object's own name (0, 1, 2...) stays the key of its save and its images.
+    /// </summary>
+    public string DisplayName => string.IsNullOrEmpty(data.civName) ? gameObject.name : data.civName;
     [SerializeField ]private GameObject _resultPanel;
     [SerializeField] private Slider _religion;
     [SerializeField] private Slider _social;
@@ -81,7 +86,7 @@ public class Civilisation : MonoBehaviour
         {
             Notifications.Instance.gameObject.SetActive(true);
             Notifications.Instance.TimeVisible += 2.5f;
-            Notifications.Instance.AddText(gameObject.name +  " don't want to deal with you anymore!");
+            Notifications.Instance.AddText(DisplayName + " don't want to deal with you anymore!");
         }
         else
         {
@@ -161,6 +166,17 @@ public class Civilisation : MonoBehaviour
 
     void Start()
     {
+        // A loaded civilisation keeps its name; a new one is named now.
+        if (string.IsNullOrEmpty(data.civName))
+            data.civName = CivilisationNames.Generate();
+        else
+            CivilisationNames.Reserve(data.civName);
+        // The map button shows the name.
+        TMP_Text buttonLabel = OpenButton != null ? OpenButton.GetComponentInChildren<TMP_Text>(true) : null;
+        if (buttonLabel != null)
+            buttonLabel.text = data.civName;
+        Debug.Log("[Map] Civilisation " + gameObject.name + " is called " + data.civName + ".");
+
         // The spawner names the civilisation after Awake, so its image folder is only known here.
         // A new game starts from the shared images again.
         string folder = TechImageGenerator.ImageFolder(gameObject.name);
@@ -331,6 +347,8 @@ public class Civilisation : MonoBehaviour
     private void ArrangeWindow()
     {
         Transform open = _open.transform;
+        // Room under each picture of the word lists for its name.
+        Word.MakeRoomForCaptions(open);
         PlaceIn(open.Find("Subjects"), LeftColumn, MiddleRow);
         PlaceIn(open.Find("Verbs"), MiddleColumn, MiddleRow);
         PlaceIn(open.Find("Objects"), RightColumn, MiddleRow);
@@ -582,12 +600,12 @@ public class Civilisation : MonoBehaviour
                      FindObjectsSortMode.None))
         {
             if (civ != this)
-                others.Add(new KeyValuePair<string, Vector2>("Civilisation " + civ.gameObject.name, MapPosition(civ)));
+                others.Add(new KeyValuePair<string, Vector2>(civ.DisplayName, MapPosition(civ)));
         }
         return new StoryInterpreter.Context
         {
             folder = gameObject.name,
-            civilisation = "Civilisation " + gameObject.name,
+            civilisation = DisplayName,
             land = StoryInterpreter.DescribeLand(position),
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
             values = _imageGenerator.DescribeLeanings(_currentValues),
@@ -618,7 +636,7 @@ public class Civilisation : MonoBehaviour
                     JsonParser.Technos tmpStructPlayer = Player.Instance.data.TechnologyTree[i];
                     Notifications.Instance.gameObject.SetActive(true);
                     Notifications.Instance.TimeVisible += 2.5f;
-                    Notifications.Instance.AddText("New Technology " + gameObject.name + " : " + tech.name);
+                    Notifications.Instance.AddText("New Technology " + DisplayName + " : " + tech.name);
                     tech.learned = true;
                     tmpStructPlayer.learned = true;
                     Player.Instance.data.TechnologyTree[i] = tmpStructPlayer;
@@ -655,11 +673,11 @@ public class Civilisation : MonoBehaviour
             Notifications.Instance.gameObject.SetActive(true);
             Notifications.Instance.TimeVisible += 2.5f;
             if (_techFound)
-                Notifications.Instance.AddText(gameObject.name + " start to research : " + data.TechnologyTree[techIndex].name);
+                Notifications.Instance.AddText(DisplayName + " start to research : " + data.TechnologyTree[techIndex].name);
             else if (knownTech != null)
                 Notifications.Instance.AddText(knownTech + " already known!");
             else
-                Notifications.Instance.AddText(gameObject.name + " : no new technology.");
+                Notifications.Instance.AddText(DisplayName + " : no new technology.");
         }
         
         JsonParser.Technos tmpStruct = default;
@@ -820,7 +838,7 @@ public class Civilisation : MonoBehaviour
     {
         if (!_imageGenerator.enabled)
             return;
-        Debug.Log("[Chronicle] " + gameObject.name + " learns \"" + wordName + "\" from \"" +
+        Debug.Log("[Chronicle] " + DisplayName + " learns \"" + wordName + "\" from \"" +
                   string.Join(" ", sentence) + "\".");
         Player.Instance.StartCoroutine(PaintNewWord(wordName, techName, sentence));
         if (TechImageLibrary.GetWordSprite(wordName) == null)
@@ -1071,7 +1089,7 @@ public class Civilisation : MonoBehaviour
         next.useable = true;
         Notifications.Instance.gameObject.SetActive(true);
         Notifications.Instance.TimeVisible += 2.5f;
-        Notifications.Instance.AddText(gameObject.name + " : new word " + next.name);
+        Notifications.Instance.AddText(DisplayName + " : new word " + next.name);
     }
 
 
