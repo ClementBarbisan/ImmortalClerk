@@ -908,10 +908,27 @@ public class Civilisation : MonoBehaviour
     }
 
     /// <summary>
+    /// A word found at a word keeper spreads to every civilisation still dealing with the player; each
+    /// paints its own image of it. Returns how many learned it.
+    /// </summary>
+    public static int SpreadWord(string wordName, string techName, List<string> sentence, Civilisation taughtTo)
+    {
+        int learned = 0;
+        foreach (Civilisation civ in FindObjectsByType<Civilisation>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (civ.done && civ != taughtTo)
+                continue;
+            if (civ.LearnWord(wordName, techName, sentence, taughtTo))
+                learned++;
+        }
+        return learned;
+    }
+
+    /// <summary>
     /// This civilisation learns a word a word keeper taught it with a sentence, and paints it:
     /// true if it didn't know it yet.
     /// </summary>
-    public bool LearnWord(string wordName, string techName, List<string> sentence)
+    public bool LearnWord(string wordName, string techName, List<string> sentence, Civilisation taughtTo = null)
     {
         foreach (JsonParser.Technos tech in data.TechnologyTree)
         {
@@ -925,9 +942,12 @@ public class Civilisation : MonoBehaviour
                 word.useable = true;
                 RefreshWordLists();
                 PaintLearnedWord(wordName, techName, sentence);
+                string how = taughtTo == null || taughtTo == this
+                    ? "A word keeper taught it to them with the sentence \"" + string.Join(" ", sentence) + "\"."
+                    : "A word keeper taught it to the " + taughtTo.DisplayName + " people with the sentence \"" +
+                      string.Join(" ", sentence) + "\", and the word travelled to them.";
                 _journal?.Add("word", "Learned the word \"" + wordName + "\"",
-                    "A word keeper taught it to them with the sentence \"" + string.Join(" ", sentence) +
-                    "\". It belongs to " + tech.name + ".", null, wordName);
+                    how + " It belongs to " + tech.name + ".", null, wordName);
                 return true;
             }
         }

@@ -215,10 +215,11 @@ public class WordKeeper : MonoBehaviour
 
                     Notifications.Instance.gameObject.SetActive(true);
                     Notifications.Instance.TimeVisible += 2.5f;
-                    Notifications.Instance.AddText(_civ.DisplayName + " learns a new word : " + _currentWord.name);
-                    // Only this civilisation learns it; its image is painted over its images of the sentence.
-                    _civ.LearnWord(_currentWord.name, _result.name,
-                        new List<string> { _currentSubject.name, _currentVerb.name, _currentObject.name });
+                    // The word spreads to every civilisation; each paints it over its own images of the sentence.
+                    int learned = Civilisation.SpreadWord(_currentWord.name, _result.name,
+                        new List<string> { _currentSubject.name, _currentVerb.name, _currentObject.name }, _civ);
+                    Notifications.Instance.AddText(_civ.DisplayName + " learns a new word : " + _currentWord.name +
+                        (learned > 1 ? " - it spreads to every civilisation" : ""));
                     Player.Instance.wordKeep = true;
                     Player.Instance.lastTurn = Player.Instance.turn;
                     Player.Instance.DeleteWordKeeper(this.gameObject);
