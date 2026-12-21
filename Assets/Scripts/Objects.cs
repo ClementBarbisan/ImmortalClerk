@@ -33,12 +33,14 @@ public class Objects : MonoBehaviour
     // Start is called before the first frame update
     public void OnEnable()
     {
+        // The word list closes when the player clicks outside it.
+        CloseOnClickOutside.Attach(_panel);
         OnDisable();
         for (int i = 0; i < _civ.data.TechnologyTree.Count; i++)
         {
             if (_civ.data.TechnologyTree[i].useable && _civ.data.TechnologyTree[i].learned)
             {
-                if (Player.Instance.data.TechnologyTree[i].words.objects.FindAll(x=>x.useable).Count > 0)
+                if (_civ.data.TechnologyTree[i].words.objects.FindAll(x=>x.useable).Count > 0)
                 {
                     GameObject go = Instantiate<GameObject>(_prefab, Vector3.zero, Quaternion.identity, _content.transform);
                     go.transform.localScale = Vector3.one;
@@ -69,7 +71,7 @@ public class Objects : MonoBehaviour
         _panel.SetActive(true);
         for (int i = 0; i < _civ.data.TechnologyTree[tech].words.objects.Count; i++)
         {
-            if (!Player.Instance.data.TechnologyTree[tech].words.objects[i].useable)
+            if (!_civ.data.TechnologyTree[tech].words.objects[i].useable)
                 continue;
             GameObject go = Instantiate(_prefabObjects, Vector3.zero, Quaternion.identity, _panel.transform);
             go.transform.localScale = Vector3.one;
@@ -97,7 +99,9 @@ public class Objects : MonoBehaviour
         }    
         GameObject go = Instantiate(_prefabResult, Vector3.zero, Quaternion.identity, _positionObjects);
         go.transform.localScale = Vector3.one;
-        go.GetComponentInChildren<TextMeshProUGUI>().text = _civ.data.TechnologyTree[tech].words.objects[index].name;
+        // Outside debug mode the sentence shows only the words' images.
+        go.GetComponentInChildren<TextMeshProUGUI>().text =
+            Player.Instance.debug ? _civ.data.TechnologyTree[tech].words.objects[index].name : "";
         Word currentWord = go.GetComponent<Word>();
         currentWord.word = _civ.data.TechnologyTree[tech].words.objects[index];
         currentWord.technos = _civ.data.TechnologyTree[tech];

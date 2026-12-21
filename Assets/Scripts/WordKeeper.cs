@@ -18,6 +18,8 @@ public class WordKeeper : MonoBehaviour
     [SerializeField] private Transform _posObject;
     
     private JsonParser.Data _data;
+    /// <summary>The civilisation this word keeper speaks to: it uses and teaches only its vocabulary.</summary>
+    private Civilisation _civ;
     private JsonParser.Technos _result;
     public GameObject buttonOpen;
     public GameObject buttonClose;
@@ -31,15 +33,52 @@ public class WordKeeper : MonoBehaviour
     [SerializeField]
     private Vector4 _values;
 
+    /// <summary>
+    /// The nearest civilisation still playing, preferring those that learned a technology beyond
+    /// the starting ones (a word keeper needs one to make its sentence).
+    /// </summary>
+    private Civilisation ChooseCivilisation()
+    {
+        Vector3 here = buttonOpen != null ? buttonOpen.transform.position : transform.position;
+        Civilisation best = null;
+        float bestScore = float.MaxValue;
+        foreach (Civilisation civ in FindObjectsByType<Civilisation>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+        {
+            if (civ.done || civ.data.TechnologyTree == null)
+                continue;
+            float score = Vector2.Distance(here, civ.OpenButton.transform.position);
+            if (!civ.data.TechnologyTree.Exists(x => x.learned && x.dependances.Count > 0))
+                score += 100000f;
+            if (score < bestScore)
+            {
+                bestScore = score;
+                best = civ;
+            }
+        }
+        return best;
+    }
+
     private void Start()
     {
-        _data = Player.Instance.data;
+        _civ = ChooseCivilisation();
+        if (_civ == null)
+        {
+            Debug.Log("[WordKeeper] No civilisation left to teach: the word keeper leaves.");
+            Player.Instance.wordKeep = true;
+            Player.Instance.lastTurn = Player.Instance.turn;
+            Player.Instance.DeleteWordKeeper(this.gameObject);
+            Destroy(gameObject);
+            return;
+        }
+        _data = _civ.data;
         _values = new Vector4(Random.Range(5, 90), Random.Range(5, 90), Random.Range(5, 90), Random.Range(5, 90));
         List<JsonParser.Technos> technos = _data.TechnologyTree.FindAll(x => x.learned && x.dependances.Count > 0);
         JsonParser.Technos general = _data.TechnologyTree.Find(x => x.name == "general");
         _currentSubject = general.words.subjects[Random.Range(0, general.words.subjects.Count)];
         if (technos.Count <= 0)
         {
+            Debug.Log("[WordKeeper] No technology learned beyond the starting ones yet: the word keeper leaves.");
             Player.Instance.wordKeep = true;
             Player.Instance.lastTurn = Player.Instance.turn;
             Player.Instance.DeleteWordKeeper(this.gameObject);
@@ -95,6 +134,7 @@ public class WordKeeper : MonoBehaviour
         } while (index != indexFirst);
         if (!_wordsSets)
         {
+            Debug.Log("[WordKeeper] Every learned technology's words are already known: the word keeper leaves.");
             Player.Instance.wordKeep = true;
             Player.Instance.lastTurn = Player.Instance.turn;
             Player.Instance.DeleteWordKeeper(this.gameObject);
@@ -105,24 +145,25 @@ public class WordKeeper : MonoBehaviour
         subject.transform.localPosition = Vector3.zero;
         subject.transform.localScale = Vector3.one;
 
-        subject.GetComponentInChildren<TextMeshProUGUI>().text = _currentSubject.name;
-        Sprite subjectSprite = TechImageLibrary.GetWordSprite(_currentSubject.name);
+        // Outside debug mode the sentence shows only the words' images.
+        subject.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentSubject.name : "";
+        Sprite subjectSprite = _civ.GetWordSprite(_currentSubject.name);
         if (subjectSprite != null)
             subject.GetComponentInChildren<Image>().sprite = subjectSprite;
         GameObject verb = Instantiate(_prefabTechno, Vector3.zero, Quaternion.identity, _posVerb);
-        verb.GetComponentInChildren<TextMeshProUGUI>().text = _currentVerb.name;
+        verb.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentVerb.name : "";
         verb.transform.localPosition = Vector3.zero;
         verb.transform.localScale = Vector3.one;
 
-        Sprite verbSprite = TechImageLibrary.GetWordSprite(_currentVerb.name);
+        Sprite verbSprite = _civ.GetWordSprite(_currentVerb.name);
         if (verbSprite != null)
             verb.GetComponentInChildren<Image>().sprite = verbSprite;
         GameObject obj = Instantiate(_prefabTechno, Vector3.zero, Quaternion.identity, _posObject);
-        obj.GetComponentInChildren<TextMeshProUGUI>().text = _currentObject.name;
+        obj.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentObject.name : "";
         obj.transform.localPosition = Vector3.zero;
         obj.transform.localScale = Vector3.one;
 
-        Sprite objectSprite = TechImageLibrary.GetWordSprite(_currentObject.name);
+        Sprite objectSprite = _civ.GetWordSprite(_currentObject.name);
         if (objectSprite != null)
             obj.GetComponentInChildren<Image>().sprite = objectSprite;
         for (int i = 0; i < _data.TechnologyTree.Count; i++)
@@ -137,7 +178,6 @@ public class WordKeeper : MonoBehaviour
                 go.GetComponent<Button>().onClick.AddListener(delegate
                 {
                     bool foundWord = false;
-                    _currentWord.useable = true;
                     for (int j = 0; j < _result.words.verbs.Count; j++)
                     {
                         if (_result.words.verbs[j].name == _currentWord.name)
@@ -170,11 +210,10 @@ public class WordKeeper : MonoBehaviour
 
                     Notifications.Instance.gameObject.SetActive(true);
                     Notifications.Instance.TimeVisible += 2.5f;
-                    Notifications.Instance.AddText("You found a new word : " + _currentWord.name);
-                    // Its images are painted over the images of the sentence that showed it.
-                    Civilisation.PaintNewWordEverywhere(_currentWord.name, _result.name,
+                    Notifications.Instance.AddText(_civ.gameObject.name + " learns a new word : " + _currentWord.name);
+                    // Only this civilisation learns it; its image is painted over its images of the sentence.
+                    _civ.LearnWord(_currentWord.name, _result.name,
                         new List<string> { _currentSubject.name, _currentVerb.name, _currentObject.name });
-                    Player.Instance.data = _data;
                     Player.Instance.wordKeep = true;
                     Player.Instance.lastTurn = Player.Instance.turn;
                     Player.Instance.DeleteWordKeeper(this.gameObject);
@@ -206,9 +245,9 @@ public class WordKeeper : MonoBehaviour
                 Player.Instance.Close();
                 
             });
-            go.GetComponentInChildren<TextMeshProUGUI>().text = _data.TechnologyTree[i].name;
+            go.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _data.TechnologyTree[i].name : "";
             // The latest image any civilisation generated for this tech, else its starting image.
-            Sprite techSprite = TechImageLibrary.GetLatestSprite(_data.TechnologyTree[i].name);
+            Sprite techSprite = _civ.GetTechSprite(_data.TechnologyTree[i].name);
             if (techSprite != null)
                 go.GetComponentInChildren<Image>().sprite = techSprite;
         }

@@ -1,26 +1,34 @@
 using UnityEngine;
 
 /// <summary>
-/// Spawns the civilisations at random positions on the background.
+/// Makes a new biome map on the background, then settles the civilisations on habitable land,
+/// far from each other and in different biomes when possible.
 /// </summary>
 public class CivilisationSpawner : MonoBehaviour
 {
     [SerializeField] private GameObject _background;
     [SerializeField] private Civilisation _civilisation;
     [SerializeField] private int _maxCiv = 3;
-    [SerializeField, Range(0f, 0.5f)] private float _margin = 0.05f;
+    [SerializeField, Range(0f, 0.5f)] private float _margin = 0.08f;
+    [Tooltip("Smallest distance between two civilisations, as a share of the map's height.")]
+    [SerializeField, Range(0f, 0.6f)] private float _minDistance = 0.25f;
 
     public void SpawnCivilisations()
     {
-        RectTransform rect = _background.GetComponentInParent<Canvas>().GetComponent<RectTransform>();
+        BiomeMap map = _background.GetComponent<BiomeMap>();
+        if (map == null)
+            map = _background.AddComponent<BiomeMap>();
+        map.Generate();
+        var spots = map.PickSettlements(_maxCiv, _margin, _minDistance);
+
         for (int i = 0; i < _maxCiv; i++)
         {
             Civilisation civ = Instantiate(_civilisation, transform);
             civ.name = i.ToString();
-            civ.OpenButton.transform.position = new Vector3(
-                Random.Range(_margin, 1f - _margin) * rect.rect.width * rect.localScale.x,
-                Random.Range(_margin, 1f - _margin) * rect.rect.height * rect.localScale.y, 0);
+            // On its spot of the map, the whole button kept on screen (also if the window changes).
+            KeepOnScreen.PlaceAt((RectTransform)civ.OpenButton.transform, map.WorldPoint(spots[i]));
             civ.gameObject.layer = default;
+            Debug.Log("[Map] Civilisation " + civ.name + " settles in " + map.BiomeAt(spots[i]) + ".");
         }
     }
 }

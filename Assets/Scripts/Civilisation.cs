@@ -46,12 +46,25 @@ public class Civilisation : MonoBehaviour
     [SerializeField] private StoryInterpreter _storyInterpreter = new StoryInterpreter();
     /// <summary>This civilisation's technologies that have a story, in the order the stories were written.</summary>
     private readonly List<JsonParser.Technos> _chronicle = new List<JsonParser.Technos>();
-    private TextMeshProUGUI _chronicleText;
+    /// <summary>This civilisation's journal: its story and discoveries, year by year.</summary>
+    private CivilisationJournal _journal;
     private readonly Dictionary<string, Sprite> _techSprites = new Dictionary<string, Sprite>();
     private readonly Dictionary<string, Sprite> _wordSprites = new Dictionary<string, Sprite>();
     private const string WordFolder = "_words";
     private bool _freshStart;
     private RectTransform _researchPanel;
+    private TextMeshProUGUI _researchHint;
+
+    // The civilisation window's layout, in fractions of the screen (min, max), clear of the screen frame:
+    // the value gauges on top, the three word lists in the middle, the journal, the sentence and the
+    // research at the bottom.
+    private static readonly Vector2 LeftColumn = new Vector2(0.04f, 0.295f);
+    private static readonly Vector2 MiddleColumn = new Vector2(0.31f, 0.69f);
+    private static readonly Vector2 RightColumn = new Vector2(0.705f, 0.96f);
+    private static readonly Vector2 MiddleRow = new Vector2(0.42f, 0.765f);
+    private static readonly Vector2 BottomRow = new Vector2(0.05f, 0.40f);
+    /// <summary>Height of the gauges' centres: their buds stay under the frame, their labels above the lists.</summary>
+    private const float GaugeRow = 0.9f;
     private readonly Dictionary<string, ResearchItem> _researchItems = new Dictionary<string, ResearchItem>();
 
     // Start is called before the first frame update
@@ -80,7 +93,7 @@ public class Civilisation : MonoBehaviour
 
     void Awake()
     {
-        if (Player.Instance.debug || !File.Exists(Application.persistentDataPath + "/" + gameObject.name + ".save"))
+        if (!Player.Instance.LoadsSave(gameObject.name))
         {
             _freshStart = true;
             _religion.value = Random.Range(30f, 50f);
@@ -98,21 +111,21 @@ public class Civilisation : MonoBehaviour
                     for (int j = 0; j < tmpStruct.words.objects.Count; j++)
                     {
                         JsonParser.Word tmpStructDescends = tmpStruct.words.objects[j];
-                    
+                
                         tmpStructDescends.useable = true;
                         tmpStruct.words.objects[j] = tmpStructDescends;
                     }
                     for (int j = 0; j < tmpStruct.words.subjects.Count; j++)
                     {
                         JsonParser.Word tmpStructDescends = tmpStruct.words.subjects[j];
-                       
+                   
                         tmpStructDescends.useable = true;
                         tmpStruct.words.subjects[j] = tmpStructDescends;
                     }
                     for (int j = 0; j < tmpStruct.words.verbs.Count; j++)
                     {
                         JsonParser.Word tmpStructDescends = tmpStruct.words.verbs[j];
-                       
+                   
                         tmpStructDescends.useable = true;
                         tmpStruct.words.verbs[j] = tmpStructDescends;
                     }
@@ -130,10 +143,7 @@ public class Civilisation : MonoBehaviour
                 _social.value = PlayerPrefs.GetFloat("social" + gameObject.name);
             if (PlayerPrefs.HasKey("conquest" + gameObject.name))
                 _conquest.value = PlayerPrefs.GetFloat("conquest" + gameObject.name);
-            if (File.Exists(Application.persistentDataPath + "/" + gameObject.name + ".save"))
-            {
-                data = JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(Application.persistentDataPath + "/" + gameObject.name + ".save"));
-            }
+            data = JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(Player.SavePath(gameObject.name)));
         }
         _currentValues = new Vector4(_religion.value, _social.value, _science.value, _conquest.value);
         _trustIndice.value = 100f - (Mathf.Max(Mathf.Max(_religion.value, _social.value),
@@ -163,24 +173,19 @@ public class Civilisation : MonoBehaviour
             // The starting techs' and words' images are the same for every civilisation,
             // so only the first one asks for them.
             TechImageLibrary.StartImagesRequested = true;
+            // Only the words known now: the others are painted when they are discovered.
             Player.Instance.StartCoroutine(
-                _imageGenerator.GenerateSharedImages(JsonParser.Instance.GetData().TechnologyTree));
+                _imageGenerator.GenerateSharedImages(JsonParser.Instance.GetData().TechnologyTree, AllUsableWords()));
         }
 
+        ArrangeWindow();
         BuildResearchPanel();
         // Stories from a loaded game, in tech tree order.
         _chronicle.AddRange(data.TechnologyTree.FindAll(x => !string.IsNullOrEmpty(x.story)));
-        BuildChroniclePanel();
-        UpdateChroniclePanel();
-        // Saves from before painting styles have an origin but no style: tell it again to get one.
-        if (string.IsNullOrEmpty(data.origin) || string.IsNullOrEmpty(data.style))
-        {
-            Player.Instance.StartCoroutine(TellOrigin());
-        }
-        else
-        {
-            LoadEmblem();
-        }
+        _journal = gameObject.AddComponent<CivilisationJournal>();
+        _journal.Init(this, (RectTransform)_open.transform, new Vector2(LeftColumn.x, BottomRow.x),
+            new Vector2(LeftColumn.y, BottomRow.y),
+            _autoTechText.font);
         UpdateResearchPanel();
     }
 
@@ -193,6 +198,7 @@ public class Civilisation : MonoBehaviour
     {
         RefreshWordLists();
         UpdateResearchPanel();
+        UpdateChroniclePanel();
     }
 
     /// <summary>
@@ -263,98 +269,148 @@ public class Civilisation : MonoBehaviour
     /// </summary>
     private void BuildResearchPanel()
     {
-        GameObject panel = new GameObject("Research", typeof(RectTransform));
+        GameObject panel = new GameObject("Research", typeof(RectTransform), typeof(Image));
         _researchPanel = panel.GetComponent<RectTransform>();
         _researchPanel.SetParent(_open.transform, false);
-        _researchPanel.anchorMin = new Vector2(0.035f, 0.05f);
-        _researchPanel.anchorMax = new Vector2(0.335f, 0.23f);
+        _researchPanel.anchorMin = new Vector2(RightColumn.x, BottomRow.x);
+        _researchPanel.anchorMax = new Vector2(RightColumn.y, BottomRow.y);
         _researchPanel.offsetMin = Vector2.zero;
         _researchPanel.offsetMax = Vector2.zero;
-        HorizontalLayoutGroup layout = panel.AddComponent<HorizontalLayoutGroup>();
-        layout.childAlignment = TextAnchor.LowerLeft;
-        layout.spacing = 10f;
-        layout.childControlWidth = true;
-        layout.childControlHeight = true;
-        layout.childForceExpandWidth = false;
-        layout.childForceExpandHeight = false;
+        panel.GetComponent<Image>().color = Color.white;
+        // The technologies being researched, in rows that wrap inside the panel.
+        GridLayoutGroup layout = panel.AddComponent<GridLayoutGroup>();
+        layout.cellSize = new Vector2(84f, 112f);
+        layout.spacing = new Vector2(8f, 8f);
+        layout.childAlignment = TextAnchor.UpperCenter;
+        layout.padding = new RectOffset(24, 24, 52, 24);
+
+        TextMeshProUGUI heading = AddPanelText(_researchPanel, "Heading", "<b>Research</b>", 20f);
+        RectTransform headingRect = heading.rectTransform;
+        headingRect.anchorMin = new Vector2(0f, 1f);
+        headingRect.anchorMax = Vector2.one;
+        headingRect.offsetMin = new Vector2(30f, -52f);
+        headingRect.offsetMax = new Vector2(-30f, -20f);
+        _researchHint = AddPanelText(_researchPanel, "Hint", "<i>Nothing is being researched.</i>", 14f);
+        RectTransform hintRect = _researchHint.rectTransform;
+        hintRect.anchorMin = Vector2.zero;
+        hintRect.anchorMax = Vector2.one;
+        hintRect.offsetMin = new Vector2(30f, 30f);
+        hintRect.offsetMax = new Vector2(-30f, -52f);
+    }
+
+    /// <summary>The journal shows the latest stories and pictures.</summary>
+    private void UpdateChroniclePanel()
+    {
+        if (_journal != null)
+            _journal.Refresh();
+    }
+
+    /// <summary>A text placed by hand in a panel, outside its layout.</summary>
+    private TextMeshProUGUI AddPanelText(RectTransform parent, string name, string text, float size)
+    {
+        GameObject textObject = new GameObject(name, typeof(RectTransform), typeof(LayoutElement));
+        textObject.transform.SetParent(parent, false);
+        textObject.GetComponent<LayoutElement>().ignoreLayout = true;
+        TextMeshProUGUI label = textObject.AddComponent<TextMeshProUGUI>();
+        label.font = _autoTechText.font;
+        label.color = _autoTechText.color;
+        label.text = text;
+        label.fontSize = size;
+        label.alignment = TextAlignmentOptions.Center;
+        label.textWrappingMode = TextWrappingModes.Normal;
+        label.raycastTarget = false;
+        return label;
     }
 
     /// <summary>
-    /// Scrollable panel above the research row with this civilisation's stories, newest first,
-    /// styled like the result panel.
+    /// Gives each part of the civilisation's window its own place: the value gauges in a row along the top,
+    /// the subjects, verbs and objects in the middle, and the journal, the sentence being built and the
+    /// research along the bottom. The popups (the word picker) come over the rest when they open, and the
+    /// panels are opaque.
     /// </summary>
-    private void BuildChroniclePanel()
+    private void ArrangeWindow()
     {
-        GameObject panel = new GameObject("Chronicle", typeof(RectTransform), typeof(Image), typeof(ScrollRect));
-        RectTransform panelRect = panel.GetComponent<RectTransform>();
-        panelRect.SetParent(_open.transform, false);
-        panelRect.anchorMin = new Vector2(0.035f, 0.25f);
-        panelRect.anchorMax = new Vector2(0.335f, 0.48f);
-        panelRect.offsetMin = Vector2.zero;
-        panelRect.offsetMax = Vector2.zero;
-        Image background = panel.GetComponent<Image>();
-        Image resultBackground = _resultPanel.GetComponent<Image>();
-        if (resultBackground != null)
+        Transform open = _open.transform;
+        PlaceIn(open.Find("Subjects"), LeftColumn, MiddleRow);
+        PlaceIn(open.Find("Verbs"), MiddleColumn, MiddleRow);
+        PlaceIn(open.Find("Objects"), RightColumn, MiddleRow);
+        PlaceIn(_resultPanel != null ? _resultPanel.transform : null, MiddleColumn, BottomRow);
+
+        Slider[] gauges = { _religion, _social, _science, _conquest, _trustIndice };
+        for (int i = 0; i < gauges.Length; i++)
         {
-            background.sprite = resultBackground.sprite;
-            background.type = resultBackground.type;
-            background.color = resultBackground.color;
+            if (gauges[i] == null)
+                continue;
+            RectTransform gauge = (RectTransform)gauges[i].transform;
+            // From 0.26: the year and the Exit button sit left of the first gauge.
+            float x = 0.26f + i * 0.15f;
+            gauge.anchorMin = gauge.anchorMax = new Vector2(x, GaugeRow);
+            gauge.anchoredPosition = Vector2.zero;
+            // All labels at the same height (the trust one sat lower), on one line, shrinking to fit
+            // between their neighbours rather than wrapping.
+            foreach (TMP_Text label in gauge.GetComponentsInChildren<TMP_Text>(true))
+            {
+                label.rectTransform.anchoredPosition = new Vector2(0f, -45f);
+                label.rectTransform.sizeDelta = new Vector2(136f, 50f);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.alignment = TextAlignmentOptions.Center;
+                label.enableAutoSizing = true;
+                label.fontSizeMin = 12f;
+                label.fontSizeMax = 20f;
+            }
         }
 
-        GameObject viewport = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
-        RectTransform viewportRect = viewport.GetComponent<RectTransform>();
-        viewportRect.SetParent(panelRect, false);
-        viewportRect.anchorMin = Vector2.zero;
-        viewportRect.anchorMax = Vector2.one;
-        viewportRect.offsetMin = new Vector2(8f, 8f);
-        viewportRect.offsetMax = new Vector2(-8f, -8f);
+        Transform exit = open.Find("Exit");
+        if (exit != null)
+        {
+            RectTransform exitRect = (RectTransform)exit;
+            exitRect.anchorMin = exitRect.anchorMax = new Vector2(0f, 1f);
+            exitRect.anchoredPosition = new Vector2(64f, -64f);
+        }
 
-        GameObject content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup),
-            typeof(ContentSizeFitter));
-        RectTransform contentRect = content.GetComponent<RectTransform>();
-        contentRect.SetParent(viewportRect, false);
-        contentRect.anchorMin = new Vector2(0f, 1f);
-        contentRect.anchorMax = new Vector2(1f, 1f);
-        contentRect.pivot = new Vector2(0.5f, 1f);
-        contentRect.sizeDelta = Vector2.zero;
-        VerticalLayoutGroup layout = content.GetComponent<VerticalLayoutGroup>();
-        layout.childControlWidth = true;
-        layout.childControlHeight = true;
-        layout.childForceExpandWidth = true;
-        layout.childForceExpandHeight = false;
-        content.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+        // The sentence's three word slots fit inside the sentence panel, clear of its border.
+        if (_resultPanel != null)
+        {
+            Transform slots = _resultPanel.transform.Find("WordPosition");
+            if (slots != null)
+            {
+                Canvas.ForceUpdateCanvases();
+                float room = ((RectTransform)_resultPanel.transform).rect.width - 2f * 40f;
+                float width = ((RectTransform)slots).rect.width;
+                if (width > room && room > 0f)
+                    slots.localScale = Vector3.one * (room / width);
+            }
+        }
 
-        GameObject textObject = new GameObject("Text", typeof(RectTransform));
-        textObject.transform.SetParent(contentRect, false);
-        _chronicleText = textObject.AddComponent<TextMeshProUGUI>();
-        _chronicleText.font = _autoTechText.font;
-        _chronicleText.color = _autoTechText.color;
-        _chronicleText.fontSize = 14f;
-        _chronicleText.alignment = TextAlignmentOptions.TopLeft;
-        _chronicleText.textWrappingMode = TextWrappingModes.Normal;
-        _chronicleText.raycastTarget = false;
+        foreach (string popup in new[] { "Panel" })
+            BringToFront.Attach(open.Find(popup) != null ? open.Find(popup).gameObject : null);
+        Transform abstractPanel = transform.Find("Close/AbstractPanel");
+        if (abstractPanel != null)
+            BringToFront.Attach(abstractPanel.gameObject);
 
-        ScrollRect scroll = panel.GetComponent<ScrollRect>();
-        scroll.content = contentRect;
-        scroll.viewport = viewportRect;
-        scroll.horizontal = false;
-        scroll.vertical = true;
-        scroll.movementType = ScrollRect.MovementType.Clamped;
-        scroll.scrollSensitivity = 20f;
+        // Opaque panels: nothing shows through them, with or without the Art Nouveau theme.
+        foreach (string name in new[] { "Subjects", "Verbs", "Objects", "Panel" })
+            MakeOpaque(open.Find(name));
+        MakeOpaque(_resultPanel != null ? _resultPanel.transform : null);
+        MakeOpaque(abstractPanel);
     }
 
-    private void UpdateChroniclePanel()
+    private static void PlaceIn(Transform target, Vector2 columns, Vector2 rows)
     {
-        if (_chronicleText == null)
+        if (target == null)
             return;
-        StringBuilder text = new StringBuilder("<b>Chronicle</b>");
-        if (_chronicle.Count == 0 && string.IsNullOrEmpty(data.origin))
-            text.Append("\n<i>The chronicler is listening to their elders...</i>");
-        for (int i = _chronicle.Count - 1; i >= 0; i--)
-            text.Append("\n\n<b>").Append(_chronicle[i].name).Append("</b> — ").Append(_chronicle[i].story);
-        if (!string.IsNullOrEmpty(data.origin))
-            text.Append("\n\n<b>Origins</b> — ").Append(data.origin);
-        _chronicleText.text = text.ToString();
+        RectTransform rect = (RectTransform)target;
+        rect.anchorMin = new Vector2(columns.x, rows.x);
+        rect.anchorMax = new Vector2(columns.y, rows.y);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+    }
+
+    private static void MakeOpaque(Transform target)
+    {
+        Image image = target != null ? target.GetComponent<Image>() : null;
+        if (image != null && image.color.a > 0.01f)
+            image.color = new Color(image.color.r, image.color.g, image.color.b, 1f);
     }
 
     private ResearchItem CreateResearchItem(string techName)
@@ -398,6 +454,8 @@ public class Civilisation : MonoBehaviour
         if (_researchPanel == null)
             return;
         HashSet<string> researching = new HashSet<string>();
+        if (_researchHint != null)
+            _researchHint.gameObject.SetActive(!data.TechnologyTree.Exists(x => x.useable && !x.learned));
         foreach (JsonParser.Technos tech in data.TechnologyTree)
         {
             if (!tech.useable || tech.learned)
@@ -450,8 +508,6 @@ public class Civilisation : MonoBehaviour
         List<string> parentPhrases = new List<string>();
         List<Sprite> parentImages = new List<Sprite>();
         StoryInterpreter.Context context = BuildStoryContext(tech.name, phrase);
-        if (!string.IsNullOrEmpty(data.origin))
-            context.history.Add("origins: " + data.origin);
         foreach (string parentName in new HashSet<string>(parentTechs))
         {
             JsonParser.Technos parent = data.TechnologyTree.Find(x => x.name == parentName);
@@ -471,14 +527,16 @@ public class Civilisation : MonoBehaviour
         }
 
         // Taken now: the values just changed by these words are part of how the tech was learned.
+        // The style too: it already holds the words of the sentence that taught this technology.
+        string style = CurrentStyle;
         string fallbackPrompt = _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases, _currentValues,
-            parentImages.Count > 0, data.style);
+            parentImages.Count > 0, style);
         // Run on the Player: civilisations get deactivated while another one is open, which would stop the coroutine.
-        Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages));
+        Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages, style));
     }
 
     private IEnumerator ChronicleAndPaint(JsonParser.Technos tech, StoryInterpreter.Context context,
-        string fallbackPrompt, List<Sprite> parentImages)
+        string fallbackPrompt, List<Sprite> parentImages, string style)
     {
         string techName = tech.name;
         string prompt = fallbackPrompt;
@@ -496,7 +554,8 @@ public class Civilisation : MonoBehaviour
                 Notifications.Instance.TimeVisible += 2.5f;
                 Notifications.Instance.AddText(context.civilisation + " tells the story of " + techName + ".");
             }
-            prompt = _imageGenerator.BuildScenePrompt(story.image, this != null ? data.style : null);
+            // The sentence that taught the technology is always in the prompt, even if the story strays from it.
+            prompt = _imageGenerator.BuildScenePrompt(story.image, style, context.words);
             Debug.Log("[Chronicle] " + context.civilisation + " — " + techName + ": " + story.story +
                       "\nImage: " + story.image);
         });
@@ -510,89 +569,6 @@ public class Civilisation : MonoBehaviour
             // Refreshes every civilisation's lists and research row, and the word keeper's next popup.
             TechImageLibrary.SetLatestSprite(techName, sprite);
         });
-    }
-
-    /// <summary>
-    /// At the start of a game, the chronicler tells how this civilisation settled its part of the map,
-    /// from its land, its neighbours, its values and its first knowledge (the starting techs and their words).
-    /// </summary>
-    private IEnumerator TellOrigin()
-    {
-        List<string> knowledge = new List<string>();
-        List<string> words = new List<string>();
-        foreach (JsonParser.Technos tech in data.TechnologyTree)
-        {
-            if (tech.dependances.Count > 0)
-                continue;
-            knowledge.Add(tech.name);
-            foreach (JsonParser.Word word in tech.words.subjects) words.Add(word.name);
-            foreach (JsonParser.Word word in tech.words.verbs) words.Add(word.name);
-            foreach (JsonParser.Word word in tech.words.objects) words.Add(word.name);
-        }
-        StoryInterpreter.Context context = BuildStoryContext(string.Join(", ", knowledge), string.Join(", ", words));
-        context.origin = true;
-        StoryInterpreter.Story origin = null;
-        yield return _storyInterpreter.Interpret(context, story => origin = story);
-        if (origin == null || this == null)
-            yield break;
-
-        data.origin = origin.story;
-        data.style = origin.style;
-        UpdateChroniclePanel();
-        Notifications.Instance.gameObject.SetActive(true);
-        Notifications.Instance.TimeVisible += 2.5f;
-        Notifications.Instance.AddText(context.civilisation + " tells of its origins.");
-        Debug.Log("[Chronicle] " + context.civilisation + " — origins: " + origin.story +
-                  "\nLand: " + context.land + "\nNeighbours: " + context.neighbours + "\nEmblem: " + origin.image +
-                  "\nPainting style: " + origin.style);
-
-        if (!_imageGenerator.enabled)
-            yield break;
-        string folder = context.folder;
-
-        // The emblem goes on the civilisation's button on the map.
-        yield return _imageGenerator.Generate("emblem of " + context.civilisation,
-            _imageGenerator.BuildScenePrompt(origin.image, data.style), new List<Sprite>(),
-            TechImageGenerator.ImagePath(folder, EmblemName), texture =>
-            {
-                if (this != null)
-                    ShowEmblem(TechImageLibrary.ToSprite(texture));
-            });
-    }
-
-    private const string EmblemName = "_emblem";
-    private Image _emblem;
-
-    /// <summary>
-    /// Shows the civilisation's emblem above its button on the map. Clicks on it reach the button.
-    /// </summary>
-    private void ShowEmblem(Sprite sprite)
-    {
-        if (_emblem == null)
-        {
-            GameObject emblem = new GameObject("Emblem", typeof(RectTransform));
-            RectTransform rect = emblem.GetComponent<RectTransform>();
-            rect.SetParent(OpenButton.transform, false);
-            rect.anchorMin = new Vector2(0.5f, 1f);
-            rect.anchorMax = new Vector2(0.5f, 1f);
-            rect.pivot = new Vector2(0.5f, 0f);
-            rect.anchoredPosition = new Vector2(0f, 4f);
-            rect.sizeDelta = new Vector2(64f, 64f);
-            _emblem = emblem.AddComponent<Image>();
-            _emblem.preserveAspect = true;
-        }
-        _emblem.sprite = sprite;
-    }
-
-    /// <summary>The emblem saved with a loaded game.</summary>
-    private void LoadEmblem()
-    {
-        string path = TechImageGenerator.ImagePath(gameObject.name, EmblemName);
-        if (!File.Exists(path))
-            return;
-        Texture2D texture = new Texture2D(2, 2);
-        if (texture.LoadImage(File.ReadAllBytes(path)))
-            ShowEmblem(TechImageLibrary.ToSprite(texture));
     }
 
     /// <summary>
@@ -624,6 +600,8 @@ public class Civilisation : MonoBehaviour
     private static Vector2 MapPosition(Civilisation civ)
     {
         Vector3 position = civ.OpenButton.transform.position;
+        if (BiomeMap.Instance != null && BiomeMap.Instance.Ready)
+            return BiomeMap.Instance.MapPoint(position);
         return new Vector2(Mathf.Clamp01(position.x / Screen.width), Mathf.Clamp01(position.y / Screen.height));
     }
 
@@ -646,6 +624,10 @@ public class Civilisation : MonoBehaviour
                     Player.Instance.data.TechnologyTree[i] = tmpStructPlayer;
                     data.TechnologyTree[i] = tech;
                     RefreshWordLists();
+                    int since = _journal != null ? _journal.ResearchYear(tech.name) : -1;
+                    _journal?.Add("discovery", "Discovered " + tech.name,
+                        since >= 0 ? "It took them " + (Player.Instance.turn - since) + " years, since year " + since + "." : "",
+                        tech.name);
                     if (tech.name == "aerospatial")
                         Player.Instance.Done("End");
                 }
@@ -668,26 +650,27 @@ public class Civilisation : MonoBehaviour
         List<string> wordTechs = GetWordTechs();
         int techIndex = FindNewTech(wordTechs, out string knownTech);
         _techFound = techIndex >= 0;
-
-        Notifications.Instance.gameObject.SetActive(true);
-        Notifications.Instance.TimeVisible += 2.5f;
-        if (_techFound)
-            Notifications.Instance.AddText(gameObject.name + " start to research : " + data.TechnologyTree[techIndex].name);
-        else if (knownTech != null)
-            Notifications.Instance.AddText(knownTech + " already known!");
-        else
-            Notifications.Instance.AddText(gameObject.name + " : no new technology.");
-
+        if (Notifications.Instance)
+        {
+            Notifications.Instance.gameObject.SetActive(true);
+            Notifications.Instance.TimeVisible += 2.5f;
+            if (_techFound)
+                Notifications.Instance.AddText(gameObject.name + " start to research : " + data.TechnologyTree[techIndex].name);
+            else if (knownTech != null)
+                Notifications.Instance.AddText(knownTech + " already known!");
+            else
+                Notifications.Instance.AddText(gameObject.name + " : no new technology.");
+        }
+        
         JsonParser.Technos tmpStruct = default;
-        JsonParser.Technos tmpStructPlayer = default;
         if (_techFound)
         {
             tmpStruct = data.TechnologyTree[techIndex];
-            tmpStructPlayer = Player.Instance.data.TechnologyTree[techIndex];
             tmpStruct.useable = true;
             tmpStruct.time = ComputeTurnTech(tmpStruct);
         }
 
+        Vector4 valuesBefore = _currentValues;
         _currentValues += Vector4.Scale((tmpObject + tmpVerb), tmpSubject * (_trustIndice.value / 100f));
         _religion.value = _currentValues.x;
         _social.value = _currentValues.y;
@@ -699,6 +682,7 @@ public class Civilisation : MonoBehaviour
         tmpVerb = Vector4.zero;
 
         List<string> sentence = GetSentenceWords();
+        RememberStyleWords(sentence);
         string newWord = null;
         if (_techFound)
         {
@@ -706,17 +690,13 @@ public class Civilisation : MonoBehaviour
             if (_trustIndice.value > 50f)
             {
                 if (tmpStruct.words.subjects.Count > 0)
-                    tmpStruct = GetNewWord(tmpStruct.words.subjects, tmpStruct, Word.wordType.subject,
-                        ref tmpStructPlayer);
+                    LearnNextWord(tmpStruct.words.subjects);
                 else if (tmpStruct.words.verbs.Count > 0)
-                    tmpStruct = GetNewWord(tmpStruct.words.verbs, tmpStruct, Word.wordType.verb,
-                        ref tmpStructPlayer);
+                    LearnNextWord(tmpStruct.words.verbs);
                 else if (tmpStruct.words.objects.Count > 0)
-                    tmpStruct = GetNewWord(tmpStruct.words.objects, tmpStruct, Word.wordType.obj,
-                        ref tmpStructPlayer);
+                    LearnNextWord(tmpStruct.words.objects);
             }
             data.TechnologyTree[techIndex] = tmpStruct;
-            Player.Instance.data.TechnologyTree[techIndex] = tmpStructPlayer;
             // Uses the values just updated by these words, so the image reflects how the tech was learned.
             foreach (string word in UsableWords())
             {
@@ -726,9 +706,11 @@ public class Civilisation : MonoBehaviour
             RequestTechImage(tmpStruct, wordTechs, GetWordPhrase(), sentence);
             UpdateResearchPanel();
         }
-        // Every civilisation can use the new word: each paints it over its own images of this sentence.
+        // Only this civilisation knows the new word: it paints it over its own images of this sentence.
         if (newWord != null)
-            PaintNewWordEverywhere(newWord, data.TechnologyTree[techIndex].name, sentence);
+            PaintLearnedWord(newWord, data.TechnologyTree[techIndex].name, sentence);
+        WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
+            valuesBefore, newWord);
 
         if (_trustIndice.value < 2f)
         {
@@ -757,6 +739,27 @@ public class Civilisation : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Every sentence told to this civilisation changes how it paints: its words go first in the style words
+    /// (saved with the game), pushing out the oldest ones.
+    /// </summary>
+    private void RememberStyleWords(List<string> sentence)
+    {
+        if (data.styleWords == null)
+            data.styleWords = new List<string>();
+        for (int i = sentence.Count - 1; i >= 0; i--)
+        {
+            data.styleWords.Remove(sentence[i]);
+            data.styleWords.Insert(0, sentence[i]);
+        }
+        int keep = Mathf.Max(1, _imageGenerator.styleWordCount) * 2;
+        if (data.styleWords.Count > keep)
+            data.styleWords.RemoveRange(keep, data.styleWords.Count - keep);
+    }
+
+    /// <summary>This civilisation's painting style now, from the sentences it was told.</summary>
+    private string CurrentStyle => _imageGenerator.BuildCivStyle(data.styleWords);
+
     /// <summary>The words in the result panel, subject, verb then object.</summary>
     private List<string> GetSentenceWords()
     {
@@ -772,16 +775,26 @@ public class Civilisation : MonoBehaviour
         return sentence;
     }
 
-    /// <summary>The words the player can use (they're shared by every civilisation).</summary>
-    private static HashSet<string> UsableWords()
+    /// <summary>The words this civilisation knows (each civilisation has its own vocabulary).</summary>
+    public HashSet<string> UsableWords()
     {
         HashSet<string> usable = new HashSet<string>();
-        foreach (JsonParser.Technos tech in Player.Instance.data.TechnologyTree)
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
         {
             foreach (JsonParser.Word word in tech.words.subjects) if (word.useable) usable.Add(word.name);
             foreach (JsonParser.Word word in tech.words.verbs) if (word.useable) usable.Add(word.name);
             foreach (JsonParser.Word word in tech.words.objects) if (word.useable) usable.Add(word.name);
         }
+        return usable;
+    }
+
+    /// <summary>Every word known by at least one civilisation.</summary>
+    private static HashSet<string> AllUsableWords()
+    {
+        HashSet<string> usable = new HashSet<string>();
+        foreach (Civilisation civ in FindObjectsByType<Civilisation>(FindObjectsInactive.Include,
+                     FindObjectsSortMode.None))
+            usable.UnionWith(civ.UsableWords());
         return usable;
     }
 
@@ -799,24 +812,50 @@ public class Civilisation : MonoBehaviour
     }
 
     /// <summary>
-    /// A sentence created a new word (in a civilisation or with the word keeper): every civilisation paints
-    /// its own image of it, over its images of the sentence's words, and the shared image the word keeper
-    /// shows is painted over the shared images of those words.
+    /// This civilisation learned a word from a sentence (its own, or a word keeper's): it paints its own image
+    /// of it, over its images of the sentence's words. The shared image, shown where a civilisation has none
+    /// yet, is painted only the first time any civilisation learns the word.
     /// </summary>
-    public static void PaintNewWordEverywhere(string wordName, string techName, List<string> sentence)
+    public void PaintLearnedWord(string wordName, string techName, List<string> sentence)
     {
-        Civilisation[] civilisations = FindObjectsByType<Civilisation>(FindObjectsInactive.Include,
-            FindObjectsSortMode.None);
-        if (civilisations.Length == 0 || !civilisations[0]._imageGenerator.enabled)
+        if (!_imageGenerator.enabled)
             return;
-        Debug.Log("[Chronicle] New word \"" + wordName + "\" from \"" + string.Join(" ", sentence) + "\".");
-        foreach (Civilisation civ in civilisations)
-            Player.Instance.StartCoroutine(civ.PaintNewWord(wordName, techName, sentence));
-        Player.Instance.StartCoroutine(civilisations[0].PaintSharedNewWord(wordName, techName, sentence));
+        Debug.Log("[Chronicle] " + gameObject.name + " learns \"" + wordName + "\" from \"" +
+                  string.Join(" ", sentence) + "\".");
+        Player.Instance.StartCoroutine(PaintNewWord(wordName, techName, sentence));
+        if (TechImageLibrary.GetWordSprite(wordName) == null)
+            Player.Instance.StartCoroutine(PaintSharedNewWord(wordName, techName, sentence));
     }
 
     /// <summary>
-    /// Paints this civilisation's image of a new word: the chronicler describes a picture showing literally
+    /// This civilisation learns a word a word keeper taught it with a sentence, and paints it:
+    /// true if it didn't know it yet.
+    /// </summary>
+    public bool LearnWord(string wordName, string techName, List<string> sentence)
+    {
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
+        {
+            foreach (List<JsonParser.Word> words in new[] { tech.words.subjects, tech.words.verbs, tech.words.objects })
+            {
+                JsonParser.Word word = words.Find(x => x.name == wordName);
+                if (word == null)
+                    continue;
+                if (word.useable)
+                    return false;
+                word.useable = true;
+                RefreshWordLists();
+                PaintLearnedWord(wordName, techName, sentence);
+                _journal?.Add("word", "Learned the word \"" + wordName + "\"",
+                    "A word keeper taught it to them with the sentence \"" + string.Join(" ", sentence) +
+                    "\". It belongs to " + tech.name + ".", null, wordName);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Paints this civilisation's image of a new word: the chronicler describes a stylised picture showing
     /// what it means, in this people's land and story and from the sentence that created it, and it's painted
     /// over this civilisation's images of that sentence's words.
     /// </summary>
@@ -824,11 +863,9 @@ public class Civilisation : MonoBehaviour
     {
         List<Sprite> images = SentenceImages(sentence);
         StoryInterpreter.Context context = BuildStoryContext(techName, wordName);
-        if (!string.IsNullOrEmpty(data.origin))
-            context.history.Add("origins: " + data.origin);
         context.history.Add("the word \"" + wordName + "\" was born from the sentence \"" +
                             string.Join(" ", sentence) + "\"");
-        string style = data.style;
+        string style = CurrentStyle;
         Dictionary<string, string> scenes = null;
         yield return _storyInterpreter.DescribeWords(context, new List<string> { wordName }, written => scenes = written);
         if (this == null)
@@ -923,8 +960,82 @@ public class Civilisation : MonoBehaviour
                             Mathf.Min(_currentValues.z, _currentValues.w))));
     }
 
+    // ---------------------------------------------------------------- Journal
+
+    /// <summary>
+    /// Writes in the journal what a sentence did: the technology it started (and why it follows from what
+    /// they knew), or why nothing came of it, how their leanings moved, and the word it taught them.
+    /// </summary>
+    private void WriteSentenceInJournal(List<string> sentence, List<string> wordTechs, JsonParser.Technos tech,
+        string knownTech, Vector4 valuesBefore, string newWord)
+    {
+        if (_journal == null)
+            return;
+        string said = "\"" + string.Join(" ", sentence) + "\"";
+        StringBuilder text = new StringBuilder("You told them ").Append(said).Append(". ");
+        List<string> origins = new List<string>();
+        foreach (Word word in _words)
+            if (word.type != Word.wordType.subject && word.technos != null)
+                origins.Add("\"" + word.word.name + "\" belongs to " + word.technos.name);
+        if (origins.Count > 0)
+            text.Append(CivilisationJournal.JoinAnd(origins)).Append(". ");
+
+        List<string> roots = new List<string>();
+        foreach (string name in wordTechs)
+            if (!roots.Contains(name))
+                roots.Add(name);
+        string title;
+        string kind = "sentence";
+        if (tech != null)
+        {
+            kind = "research";
+            title = "Began researching " + tech.name;
+            text.Append("Together they lead to ").Append(tech.name).Append(", which grows out of ")
+                .Append(CivilisationJournal.JoinAnd(tech.dependances)).Append(". Its research should take about ")
+                .Append(Mathf.Max(1, Mathf.CeilToInt(tech.time))).Append(" years.");
+        }
+        else if (knownTech != null)
+        {
+            title = "Heard " + said;
+            text.Append("These words point to ").Append(knownTech).Append(", which they already know.");
+        }
+        else
+        {
+            title = "Heard " + said;
+            text.Append("No technology they don't know yet grows out of ").Append(CivilisationJournal.JoinAnd(roots))
+                .Append(", so nothing new came of it.");
+        }
+        string shift = CivilisationJournal.DescribeShift(valuesBefore, _currentValues);
+        if (shift != null)
+            text.Append(" Their leanings moved: ").Append(shift).Append('.');
+        if (tech != null && newWord == null && _trustIndice.value <= 50f)
+            text.Append(" They didn't trust you enough to take a new word from it (trust ")
+                .Append(Mathf.RoundToInt(_trustIndice.value)).Append("%).");
+        _journal.Add(kind, title, text.ToString(), tech != null ? tech.name : null);
+
+        if (newWord != null && tech != null)
+            _journal.Add("word", "Learned the word \"" + newWord + "\"",
+                "It came with the research of " + tech.name + ", from the sentence " + said + ".", null, newWord);
+    }
+
+    private string WhyTheyLeft(string reason)
+    {
+        if (reason == "trust")
+            return "They no longer trusted your words: their leanings had grown too far apart.";
+        Slider value = reason == "religion" ? _religion : reason == "social" ? _social
+            : reason == "science" ? _science : reason == "conquest" ? _conquest : null;
+        string name = reason == "social" ? "social life" : reason;
+        if (value == null)
+            return "They stopped listening to you.";
+        return value.value >= 100f
+            ? "Their " + name + " grew all-consuming, and they stopped listening to you."
+            : "Their " + name + " withered away, and they stopped listening to you.";
+    }
+
     void CloseCiv(string reason)
     {
+        if (!done && _journal != null)
+            _journal.Add("end", "Turned away from you", WhyTheyLeft(reason));
         done = true;
         Player.Instance.Done(reason);
         Player.Instance.Close();
@@ -951,72 +1062,24 @@ public class Civilisation : MonoBehaviour
         return (time);
     }
 
-    private JsonParser.Technos GetNewWord(List<JsonParser.Word> words, JsonParser.Technos techs,
-        Word.wordType type, ref JsonParser.Technos playerStruct)
+    /// <summary>This civilisation learns the first word of the list it doesn't know yet, if any.</summary>
+    private void LearnNextWord(List<JsonParser.Word> words)
     {
-        int index = 0;
-        for (int i = 0; i < words.Count; i++)
-        {
-            if ((type == Word.wordType.subject && !playerStruct.words.subjects[index].useable) ||
-                (type == Word.wordType.verb && !playerStruct.words.verbs[index].useable) ||
-                (type == Word.wordType.obj && !playerStruct.words.objects[index].useable))
-            {
-                index = i;
-                break;
-            }
-        }
-        if (type == Word.wordType.subject)
-        {
-            JsonParser.Word tmpWordsPlayer = playerStruct.words.subjects[index];
-            if (!tmpWordsPlayer.useable)
-            {
-                Notifications.Instance.gameObject.SetActive(true);
-                Notifications.Instance.TimeVisible += 2.5f;
-                Notifications.Instance.AddText("New Word : " + tmpWordsPlayer.name);
-            }
-    
-            tmpWordsPlayer.useable = true;
-            playerStruct.words.subjects[index] = tmpWordsPlayer;
-            JsonParser.Word tmpWords = techs.words.subjects[index];
-            tmpWords.useable = true;
-            techs.words.subjects[index] = tmpWords;
-        }
-        else if(type == Word.wordType.verb)
-        {
-            JsonParser.Word tmpWordsPlayer = playerStruct.words.verbs[index];
-            if (!tmpWordsPlayer.useable)
-            {
-                Notifications.Instance.TimeVisible += 2.5f;
-                Notifications.Instance.AddText("New Word : " + tmpWordsPlayer.name);
-            }
-            tmpWordsPlayer.useable = true;
-            playerStruct.words.verbs[index] = tmpWordsPlayer;
-            JsonParser.Word tmpWords = techs.words.verbs[index];
-            tmpWords.useable = true;
-            techs.words.verbs[index] = tmpWords;
-        }
-        else if(type == Word.wordType.obj)
-        {
-            JsonParser.Word tmpWordsPlayer = playerStruct.words.objects[index];
-            if (!tmpWordsPlayer.useable)
-            {
-                Notifications.Instance.TimeVisible += 2.5f;
-                Notifications.Instance.AddText("New Word : " + tmpWordsPlayer.name);
-            }
-            tmpWordsPlayer.useable = true;
-            playerStruct.words.objects[index] = tmpWordsPlayer;
-            JsonParser.Word tmpWords = techs.words.objects[index];
-            tmpWords.useable = true;
-            techs.words.objects[index] = tmpWords;
-        }
-        return (techs);
+        JsonParser.Word next = words.Find(x => !x.useable);
+        if (next == null)
+            return;
+        next.useable = true;
+        Notifications.Instance.gameObject.SetActive(true);
+        Notifications.Instance.TimeVisible += 2.5f;
+        Notifications.Instance.AddText(gameObject.name + " : new word " + next.name);
     }
+
 
     private void OnApplicationQuit()
     {
-        if (!Player.Instance.debug)
+        if (Player.Instance.autosave && !Player.Instance.debug)
         {
-            File.WriteAllText(Application.persistentDataPath + "/" + gameObject.name + ".save", JsonUtility.ToJson(data));
+            File.WriteAllText(Player.SavePath(gameObject.name), JsonUtility.ToJson(data));
             PlayerPrefs.SetFloat("religion" + gameObject.name, _religion.value);
             PlayerPrefs.SetFloat("science" + gameObject.name, _science.value);
             PlayerPrefs.SetFloat("social" + gameObject.name, _social.value);

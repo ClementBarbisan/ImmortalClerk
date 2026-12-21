@@ -8,24 +8,21 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 /// <summary>
-/// The chronicler: before a technology's image is generated, a local language model (Ollama) writes how
+/// The chronicler: before a technology's image is generated, a language model writes how
 /// this civilisation came to it, from where it lives on the map, its neighbours, what it values and its
 /// earlier discoveries, then describes one image that symbolises it. That description becomes the image prompt.
+/// The model (Ollama) runs on the generation server (see GenerationServer): this game sends the chat over
+/// the network. Which model, and whether it runs on the CPU, are the server's settings.
 /// </summary>
 [Serializable]
 public class StoryInterpreter
 {
-    [Tooltip("When off, or when Ollama can't be reached, image prompts are built from the words alone.")]
+    [Tooltip("When off, or when the generation server can't be reached, image prompts are built from the words alone.")]
     public bool enabled = true;
-    [Tooltip("The project's own Ollama, started on its own port (see ImageServerLauncher).")]
-    public string serverUrl = "http://127.0.0.1:11435";
-    public string model = "llama3.2:3b";
     [Range(0f, 1.5f)] public float temperature = 0.9f;
-    [Tooltip("SD-Turbo leaves room on an 8 GB GPU for this 2 GB model, where a story takes seconds instead of " +
-             "half a minute. Turn on if images get slow because the GPU is full.")]
-    public bool runOnCpu = false;
-    public int timeoutSeconds = 180;
-    [Tooltip("How long to keep retrying while the server is still starting up.")]
+    [Tooltip("How long to wait for a story, including waiting in the server's queue behind other players.")]
+    public int timeoutSeconds = 600;
+    [Tooltip("How long to keep retrying while the generation server can't be reached (it may be starting).")]
     public int serverStartupWaitSeconds = 120;
 
     private static readonly HashSet<string> _warnings = new HashSet<string>();
@@ -36,53 +33,32 @@ public class StoryInterpreter
         "and the three words with which it was taught a new technology. " +
         "Answer in JSON with two fields. " +
         "\"story\": two or three sentences, in the past tense, telling how this people came to the new technology, " +
-        "shaped by its land, its neighbours and its earlier discoveries. " +
-        "\"image\": one sentence of at most 30 words describing one picture that shows the new technology " +
-        "literally, as the main subject in the foreground: this people using or making it in its land, with " +
-        "concrete people, objects and actions, not a symbol or a pattern. " +
+        "shaped by its land, its neighbours and its earlier discoveries, and above all by what the three words say: " +
+        "the story must follow their meaning. " +
+        "\"image\": one sentence of at most 30 words describing one stylised painting of the new technology: " +
+        "this people using or making it, with recognisable people and objects drawn simply, and a symbolic touch. " +
+        "It must show the three words: who is shown comes from the first word, what they do from the second, " +
+        "and what they act on from the third. " +
         "The picture must contain no text, letters or numbers.";
-
-    private const string OriginPrompt =
-        "You are the chronicler of an invented ancient civilisation in a strategy game. " +
-        "You are told where this people lives, who its neighbours are, what it values and what it first knew. " +
-        "Answer in JSON. " +
-        "\"story\": three or four sentences, in the past tense, telling how this people came to settle its land, " +
-        "what it lived from and what it feared, how it saw its neighbours, and how its first knowledge was born of that land. " +
-        "\"image\": one sentence of at most 40 words describing the emblem this people would paint to represent itself, " +
-        "with concrete objects, materials and colours from its land. " +
-        "\"style\": at most 15 words: the colours and materials this people paints with, from its land. " +
-        "The emblem must contain no text, letters or numbers.";
 
     private const string WordsPrompt =
         "You illustrate the words of an invented ancient civilisation in a strategy game. " +
         "You are told its land, its story, and a technology with its words. " +
         "Answer in JSON with a field named after each word: one sentence of at most 25 words describing one " +
-        "picture that shows literally what the word means, as the main subject in the foreground, with concrete " +
-        "people, animals, objects or actions, not a symbol or a pattern. " +
-        "Set it in this people's land and daily life as its story tells. " +
+        "stylised painting that shows what the word means, with recognisable people, animals or objects drawn " +
+        "simply, and a symbolic touch. Set it in this people's land and story. " +
         "The picture must contain no text, letters or numbers.";
 
-    /// <summary>JSON schema Ollama must follow: story, image, and for an origin story the painting style.</summary>
-    private static string AnswerFormat(bool origin)
-    {
-        StringBuilder properties = new StringBuilder("\"story\":{\"type\":\"string\"},\"image\":{\"type\":\"string\"}");
-        StringBuilder required = new StringBuilder("\"story\",\"image\"");
-        if (origin)
-        {
-            properties.Append(",\"style\":{\"type\":\"string\"}");
-            required.Append(",\"style\"");
-        }
-        return "{\"type\":\"object\",\"properties\":{" + properties + "},\"required\":[" + required + "]}";
-    }
+    /// <summary>JSON schema Ollama must follow: story and image.</summary>
+    private const string AnswerFormat =
+        "{\"type\":\"object\",\"properties\":{\"story\":{\"type\":\"string\"},\"image\":{\"type\":\"string\"}}," +
+        "\"required\":[\"story\",\"image\"]}";
 
     /// <summary>
-    /// What the chronicler knows when a civilisation starts researching a technology,
-    /// or, for its origin story, at the start of a game (technology and words then list its first knowledge).
+    /// What the chronicler knows when a civilisation starts researching a technology.
     /// </summary>
     public class Context
     {
-        /// <summary>True for the origin story told at the start of a game.</summary>
-        public bool origin;
         /// <summary>The civilisation's image folder name (its GameObject name).</summary>
         public string folder;
         public string civilisation;
@@ -98,13 +74,8 @@ public class StoryInterpreter
     public class Story
     {
         public string story;
-        /// <summary>The scene for the technology's image, or for an origin story, the civilisation's emblem.</summary>
+        /// <summary>The scene for the technology's image.</summary>
         public string image;
-        /// <summary>
-        /// Origin stories only: the colours and materials this people paints with, for the images
-        /// its sentences create.
-        /// </summary>
-        public string style;
     }
 
     /// <summary>A string field of a JSON object, unescaped, or null (JsonUtility can't read fields named at runtime).</summary>
@@ -132,20 +103,11 @@ public class StoryInterpreter
         user.Append("Values: ").Append(context.values).Append('\n');
         if (context.history.Count > 0)
             user.Append("Earlier chronicle:\n- ").Append(string.Join("\n- ", context.history)).Append('\n');
-        if (context.origin)
-        {
-            user.Append("First knowledge: ").Append(context.technology).Append('\n');
-            user.Append("Their first words: ").Append(context.words).Append('\n');
-        }
-        else
-        {
-            user.Append("New technology: ").Append(context.technology).Append('\n');
-            user.Append("Words that taught it: ").Append(context.words).Append('\n');
-        }
+        user.Append("New technology: ").Append(context.technology).Append('\n');
+        user.Append("Words that taught it: ").Append(context.words).Append('\n');
 
-        string format = AnswerFormat(context.origin);
         string text = null;
-        yield return Chat(context.origin ? OriginPrompt : SystemPrompt, user.ToString(), format,
+        yield return Chat(SystemPrompt, user.ToString(), AnswerFormat,
             "the story of " + context.technology, content => text = content);
         if (text == null)
         {
@@ -168,7 +130,7 @@ public class StoryInterpreter
     }
 
     /// <summary>
-    /// Describes, for each word of a technology, one picture showing literally what it means, set in this
+    /// Describes, for each word of a technology, one stylised picture showing what it means, set in this
     /// civilisation's land and story (context.history). onDone receives the scenes it could write, by word.
     /// </summary>
     public IEnumerator DescribeWords(Context context, List<string> words, Action<Dictionary<string, string>> onDone)
@@ -213,31 +175,25 @@ public class StoryInterpreter
     }
 
     /// <summary>
-    /// Sends one chat to Ollama, answered in JSON following format; onContent receives the answer,
+    /// Sends one chat to the generation server, answered in JSON following format; onContent receives the answer,
     /// or null if there's none (logged once).
     /// </summary>
     private IEnumerator Chat(string system, string user, string format, string what, Action<string> onContent)
     {
-        string body = "{\"model\":" + Quote(model) +
-                      ",\"stream\":false,\"keep_alive\":\"30m\"" +
+        // format is a JSON schema, sent as it is.
+        string body = "{\"what\":" + Quote(what) +
                       ",\"format\":" + format +
-                      ",\"options\":{\"temperature\":" + temperature.ToString("R", CultureInfo.InvariantCulture) +
-                      (runOnCpu ? ",\"num_gpu\":0" : "") + "}" +
-                      ",\"messages\":[{\"role\":\"system\",\"content\":" + Quote(system) + "}," +
-                      "{\"role\":\"user\",\"content\":" + Quote(user) + "}]}";
+                      ",\"temperature\":" + temperature.ToString("R", CultureInfo.InvariantCulture) +
+                      ",\"system\":" + Quote(system) +
+                      ",\"user\":" + Quote(user) + "}";
 
-        string url = serverUrl.TrimEnd('/') + "/api/chat";
         float giveUpTime = Time.realtimeSinceStartup + serverStartupWaitSeconds;
         string error = null;
         string text = null;
         while (true)
         {
-            using (UnityWebRequest request = new UnityWebRequest(url, "POST"))
+            using (UnityWebRequest request = GenerationServer.Post("/v1/chat", body, timeoutSeconds))
             {
-                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
-                request.downloadHandler = new DownloadHandlerBuffer();
-                request.SetRequestHeader("Content-Type", "application/json");
-                request.timeout = timeoutSeconds;
                 UnityWebRequestAsyncOperation operation;
                 try
                 {
@@ -258,7 +214,7 @@ public class StoryInterpreter
                 if (request.result != UnityWebRequest.Result.ConnectionError ||
                     Time.realtimeSinceStartup >= giveUpTime)
                 {
-                    error = request.error + " " + request.downloadHandler.text;
+                    error = GenerationServer.DescribeError(request);
                     break;
                 }
             }
@@ -267,8 +223,8 @@ public class StoryInterpreter
 
         if (text == null)
         {
-            Warn("Ollama couldn't write " + what + " (" + error + "). " +
-                 "Is it running at " + serverUrl + " with the model " + model + "?");
+            Warn("The generation server couldn't write " + what + " (" + error + "). " +
+                 "Is Server/start_server.bat running, at " + GenerationServer.Url + "?");
             onContent(null);
             yield break;
         }
@@ -276,23 +232,17 @@ public class StoryInterpreter
         string content = null;
         try
         {
-            content = JsonUtility.FromJson<ChatReply>(text).message.content;
+            content = JsonUtility.FromJson<ChatReply>(text).content;
         }
         catch (Exception e)
         {
-            Warn("Couldn't read what Ollama wrote for " + what + " (" + e.Message + ").");
+            Warn("Couldn't read what the server wrote for " + what + " (" + e.Message + ").");
         }
         onContent(content);
     }
 
     [Serializable]
     private class ChatReply
-    {
-        public ChatMessage message;
-    }
-
-    [Serializable]
-    private class ChatMessage
     {
         public string content;
     }
@@ -319,11 +269,14 @@ public class StoryInterpreter
     // ---------------------------------------------------------------- Map
 
     /// <summary>
-    /// The land at a point of the map (0..1 from the bottom left): north to south goes from cold to hot,
-    /// the west edge is coast, the east is mountains, the middle is open plains.
+    /// The land at a point of the map (0..1 from the bottom left), from the biome map. Without one, a rough
+    /// guess: north to south goes from cold to hot, the west edge is coast, the east is mountains.
     /// </summary>
     public static string DescribeLand(Vector2 position)
     {
+        // The real land of the biome map, when there is one.
+        if (BiomeMap.Instance != null && BiomeMap.Instance.Ready)
+            return BiomeMap.Instance.Describe(position);
         string climate;
         if (position.y > 0.75f) climate = "the cold far north, with tundra, long snowy winters and short summers";
         else if (position.y > 0.5f) climate = "temperate northern lands of pine forests, rivers and rain";

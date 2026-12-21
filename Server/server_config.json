@@ -1,0 +1,27 @@
+{
+  "host": "0.0.0.0",
+  "port": 8790,
+  "key": "",
+  "start_backends": true,
+  "backend_startup_seconds": 600,
+  "request_timeout_seconds": 1800,
+  "forge": {
+    "folder": "../forge",
+    "url": "http://127.0.0.1:7860",
+    "checkpoint": "sd_turbo.safetensors",
+    "modules": [],
+    "steps": 4,
+    "sampler": "Euler a",
+    "scheduler": "SGM Uniform",
+    "cfg_scale": 1.0,
+    "gpu_reserve_mb": 1024,
+    "max_size": 1024
+  },
+  "ollama": {
+    "folder": "../ollama",
+    "port": 11435,
+    "model": "llama3.2:3b",
+    "run_on_cpu": false,
+    "keep_alive": "30m"
+  }
+}

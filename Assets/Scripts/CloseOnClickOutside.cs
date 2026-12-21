@@ -1,0 +1,94 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+
+/// <summary>
+/// Hides this UI panel when the player clicks or taps anywhere outside it.
+/// </summary>
+[RequireComponent(typeof(RectTransform))]
+public class CloseOnClickOutside : MonoBehaviour
+{
+    /// <summary>Adds the behaviour to a panel once (safe to call every time the panel's owner is enabled).</summary>
+    public static void Attach(GameObject panel)
+    {
+        if (panel != null && panel.GetComponent<CloseOnClickOutside>() == null)
+            panel.AddComponent<CloseOnClickOutside>();
+    }
+
+    private RectTransform _rect;
+    private Canvas _canvas;
+    private int _openedFrame;
+
+    private void Awake()
+    {
+        _rect = (RectTransform)transform;
+        _canvas = GetComponentInParent<Canvas>();
+    }
+
+    private void OnEnable()
+    {
+        // The click that opened the panel must not close it.
+        _openedFrame = Time.frameCount;
+    }
+
+    private void Update()
+    {
+        if (Time.frameCount == _openedFrame)
+            return;
+        if (!PressedThisFrame(out Vector2 position))
+            return;
+        if (IsInside(position))
+            return;
+        if (Player.Instance != null && Player.Instance.debug)
+            Debug.Log("[CloseOnClickOutside] " + name + " closed by a click at " + position + " on " +
+                      (Hits.Count > 0 && Hits[0].gameObject != null ? Hits[0].gameObject.name : "nothing") + ".");
+        gameObject.SetActive(false);
+    }
+
+    private static readonly List<RaycastResult> Hits = new List<RaycastResult>();
+
+    /// <summary>
+    /// True when the pointer is on this panel: on any UI element of it (its words included), as the
+    /// EventSystem sees it, or within its rectangle.
+    /// </summary>
+    private bool IsInside(Vector2 position)
+    {
+        EventSystem eventSystem = EventSystem.current;
+        if (eventSystem != null)
+        {
+            Hits.Clear();
+            eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = position }, Hits);
+            foreach (RaycastResult hit in Hits)
+            {
+                if (hit.gameObject != null && hit.gameObject.transform.IsChildOf(transform))
+                    return true;
+            }
+        }
+        if (_canvas == null)
+            _canvas = GetComponentInParent<Canvas>();
+        Camera eventCamera = _canvas == null || _canvas.rootCanvas.renderMode == RenderMode.ScreenSpaceOverlay
+            ? null
+            : _canvas.rootCanvas.worldCamera;
+        return RectTransformUtility.RectangleContainsScreenPoint(_rect, position, eventCamera);
+    }
+
+    private static bool PressedThisFrame(out Vector2 position)
+    {
+        if (Input.GetMouseButtonDown(0))
+        {
+            position = Input.mousePosition;
+            return true;
+        }
+        for (int i = 0; i < Input.touchCount; i++)
+        {
+            Touch touch = Input.GetTouch(i);
+            if (touch.phase == TouchPhase.Began)
+            {
+                position = touch.position;
+                return true;
+            }
+        }
+        position = default;
+        return false;
+    }
+}

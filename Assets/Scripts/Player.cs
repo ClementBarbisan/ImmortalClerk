@@ -23,6 +23,17 @@ public class Player : MonoBehaviour
     [SerializeField] private GameObject _prefabWordKeeper;
     [SerializeField] private Transform _parent;
     public bool debug;
+    [Tooltip("Saves the game when quitting and continues it at the next launch. Off: every game starts new.")]
+    public bool autosave = false;
+
+    [Header("Word keepers (in years: 1 year = 1 second)")]
+    [Tooltip("Years before the first word keeper of a new game, min and max (both included).")]
+    public Vector2Int firstKeeperDelay = new Vector2Int(0, 4);
+    [Tooltip("Years before the first word keeper after loading a saved game (autosave on), min and max (both included).")]
+    public Vector2Int loadedKeeperDelay = new Vector2Int(20, 29);
+    [Tooltip("Years between the end of a word keeper and the next one, min and max (both included).")]
+    public Vector2Int keeperInterval = new Vector2Int(10, 19);
+
     private int _turnPast;
     [HideInInspector]
     public bool wordKeep = true;
@@ -37,6 +48,24 @@ public class Player : MonoBehaviour
         _turnText.text = "Year " + turn;
     }
 
+    /// <summary>
+    /// The year sits in the top-left corner, right of the civilisation window's Exit button and left of the
+    /// value gauges, inside the screen frame. Long years shrink instead of overflowing.
+    /// </summary>
+    private static void PlaceYear(TextMeshProUGUI year)
+    {
+        RectTransform rect = year.rectTransform;
+        rect.anchorMin = rect.anchorMax = new Vector2(0f, 1f);
+        rect.pivot = new Vector2(0f, 0.5f);
+        rect.anchoredPosition = new Vector2(92f, -64f);
+        rect.sizeDelta = new Vector2(100f, 40f);
+        year.alignment = TextAlignmentOptions.MidlineLeft;
+        year.textWrappingMode = TextWrappingModes.NoWrap;
+        year.enableAutoSizing = true;
+        year.fontSizeMin = 12f;
+        year.fontSizeMax = 24f;
+    }
+
     private void Awake()
     {
         // hit = new RaycastHit2D();
@@ -46,7 +75,10 @@ public class Player : MonoBehaviour
         Application.targetFrameRate = 30;
         _wordKeepers = new List<GameObject>();
         _turnText = GameObject.FindWithTag("Turn").GetComponent<TextMeshProUGUI>();
-        if (debug || !File.Exists(Application.persistentDataPath + "/" + gameObject.name + ".save"))
+        PlaceYear(_turnText);
+        if (PlayerPrefs.HasKey("debug"))
+            debug = bool.Parse(PlayerPrefs.GetString("debug"));
+        if (!LoadsSave(gameObject.name))
         {
             data = JsonParser.Instance.GetData();
             for (int i = 0; i < data.TechnologyTree.Count; i++)
@@ -84,20 +116,29 @@ public class Player : MonoBehaviour
                 //     data.TechnologyTree[i] = tmpStruct;
                 // }
             }
-            _turnPast = Random.Range(0, 5);
+            _turnPast = RandomYears(firstKeeperDelay);
         }
         else
         {
             if (PlayerPrefs.HasKey("year"))
                 _turns = PlayerPrefs.GetInt("year");
-            if (PlayerPrefs.HasKey("debug"))
-                debug = bool.Parse(PlayerPrefs.GetString("debug"));
-            if (File.Exists(Application.persistentDataPath + "/" + gameObject.name + ".save"))
-            {
-                data = JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(Application.persistentDataPath + "/" + gameObject.name + ".save"));
-            }
-            _turnPast = Random.Range(20, 30);
+            data = JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(SavePath(gameObject.name)));
+            // lastTurn isn't saved: count the first delay from the loaded year, not from year 0.
+            lastTurn = (int)_turns;
+            _turnPast = RandomYears(loadedKeeperDelay);
         }
+    }
+
+    /// <summary>Where an object's save file is (the player's, or a civilisation's by its name).</summary>
+    public static string SavePath(string objectName)
+    {
+        return Application.persistentDataPath + "/" + objectName + ".save";
+    }
+
+    /// <summary>True when this launch continues a saved game for that object: autosave on, no debug, a save exists.</summary>
+    public bool LoadsSave(string objectName)
+    {
+        return autosave && !debug && File.Exists(SavePath(objectName));
     }
 
     // Start is called before the first frame update
@@ -179,16 +220,24 @@ public class Player : MonoBehaviour
 
     }
 
+    /// <summary>A random number of years in a min-max range, both included (in either order).</summary>
+    private static int RandomYears(Vector2Int range)
+    {
+        int min = Mathf.Max(0, Mathf.Min(range.x, range.y));
+        int max = Mathf.Max(0, Mathf.Max(range.x, range.y));
+        return Random.Range(min, max + 1);
+    }
+
     private void OnApplicationQuit()
     {
-        if (!debug)
+        if (autosave && !debug)
         {
-            File.WriteAllText(Application.persistentDataPath + "/" + gameObject.name + ".save", JsonUtility.ToJson(data));
+            File.WriteAllText(SavePath(gameObject.name), JsonUtility.ToJson(data));
             PlayerPrefs.SetInt("year", turn);
             PlayerPrefs.Save();
         }
     }
-    
+
     void Update()
     {
         _turns += Time.deltaTime;
@@ -198,19 +247,23 @@ public class Player : MonoBehaviour
             AddTurn();
         }
 
-        if (wordKeep && _turnPast < turn - lastTurn)
+        // A word keeper needs a technology learned beyond the starting ones; until then the timer just waits,
+        // so the first keeper comes as soon as one is learned instead of vanishing on the spot.
+        if (wordKeep && _turnPast < turn - lastTurn &&
+            data.TechnologyTree.Exists(x => x.learned && x.dependances.Count > 0))
         {
             wordKeep = false;
             // lastTurn = turn;
             GameObject go = Instantiate(_prefabWordKeeper, new Vector2(Screen.width / 2f, Screen.height / 2f), Quaternion.identity, _parent);
             go.transform.localScale = Vector3.one;
             GameObject openButton = go.GetComponent<WordKeeper>().buttonOpen;
-            openButton.transform.position = new Vector3(Random.Range(Screen.width / 4, Screen.width / 2 + Screen.width / 4),
-                Random.Range(Screen.height / 4, Screen.height / 2 + Screen.height / 4), 0);
+            // In the middle half of the canvas, the whole button visible, and kept on screen if the window changes.
+            KeepOnScreen.PlaceRandomly((RectTransform)openButton.transform, new Vector2(0.25f, 0.25f),
+                new Vector2(0.75f, 0.75f));
             _wordKeepers.Add(go);
             if (_open)
                 go.SetActive(false);
-            _turnPast = Random.Range(10, 20);
+            _turnPast = RandomYears(keeperInterval);
         }
     }
 }

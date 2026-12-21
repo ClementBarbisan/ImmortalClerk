@@ -7,19 +7,17 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 
 /// <summary>
-/// Starts the local Forge server (SD-Turbo image generation) when entering Play mode,
-/// if it isn't already running. It keeps running after Play mode ends, so later sessions don't wait
-/// for the model to load again. Settings are per machine (EditorPrefs), under Tools > Image Server.
+/// Starts the generation server (Server/start_server.bat, which starts Forge and Ollama) when entering
+/// Play mode, if the game uses a server on this computer and it isn't running yet. It keeps running after
+/// Play mode ends, so later sessions don't wait for the models to load again. Per machine (EditorPrefs),
+/// under Tools > Generation Server. A server on another computer is started there, by hand.
 /// </summary>
 [InitializeOnLoad]
 public static class ImageServerLauncher
 {
-    private const string AutoLaunchKey = "ImmortalClerk.Forge.AutoLaunch";
-    private const string FolderKey = "ImmortalClerk.Forge.Folder";
-    private const string ProcessIdKey = "ImmortalClerk.Forge.ProcessId";
-    private const string MenuAutoLaunch = "Tools/Image Server/Launch On Play";
-    private const string Host = "127.0.0.1";
-    private const int Port = 7860;
+    private const string AutoLaunchKey = "ImmortalClerk.GenerationServer.AutoLaunch";
+    private const string ProcessIdKey = "ImmortalClerk.GenerationServer.ProcessId";
+    private const string MenuAutoLaunch = "Tools/Generation Server/Launch On Play";
 
     static ImageServerLauncher()
     {
@@ -32,152 +30,58 @@ public static class ImageServerLauncher
         set => EditorPrefs.SetBool(AutoLaunchKey, value);
     }
 
-    /// <summary>Forge folder, the one holding run.bat. Defaults to "forge" next to Assets.</summary>
-    private static string Folder
-    {
-        get => EditorPrefs.GetString(FolderKey,
-            Path.GetFullPath(Path.Combine(Application.dataPath, "..", "forge")));
-        set => EditorPrefs.SetString(FolderKey, value);
-    }
+    private static string ServerFolder => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Server"));
 
     private static void OnPlayModeStateChanged(PlayModeStateChange state)
     {
-        if (state == PlayModeStateChange.ExitingEditMode && AutoLaunch)
-        {
+        if (state != PlayModeStateChange.ExitingEditMode || !AutoLaunch)
+            return;
+        if (GenerationServer.IsLocal)
             StartServer();
-            StartStoryServer();
-        }
+        else
+            Debug.Log("[GenerationServer] Using the server at " + GenerationServer.Url + ": start it on that computer.");
     }
 
-    // ---------------------------------------------------------------- Ollama (story interpreter)
-
-    private const string OllamaFolderKey = "ImmortalClerk.Ollama.Folder";
-    private const string OllamaProcessIdKey = "ImmortalClerk.Ollama.ProcessId";
-    /// <summary>Not Ollama's usual 11434: an Ollama installed on the machine may already hold it, without our models.</summary>
-    private const int OllamaPort = 11435;
-
-    /// <summary>Portable Ollama folder (the one holding ollama.exe). Defaults to "ollama" next to Assets.</summary>
-    private static string OllamaFolder
-    {
-        get => EditorPrefs.GetString(OllamaFolderKey,
-            Path.GetFullPath(Path.Combine(Application.dataPath, "..", "ollama")));
-        set => EditorPrefs.SetString(OllamaFolderKey, value);
-    }
-
-    /// <summary>Starts Ollama for the story interpreter, with its models kept in its own folder.</summary>
-    [MenuItem("Tools/Image Server/Start Story Server")]
-    public static void StartStoryServer()
-    {
-        if (IsListening(OllamaPort) || IsAlive(OllamaProcessIdKey))
-            return;
-        string folder = OllamaFolder;
-        if (!File.Exists(Path.Combine(folder, "ollama.exe")))
-        {
-            Debug.LogWarning("[ImageServer] No ollama.exe in " + folder +
-                             ". Set its folder with Tools > Image Server > Set Ollama Folder.");
-            return;
-        }
-
-        try
-        {
-            string arguments = "/c set \"OLLAMA_MODELS=" + Path.Combine(folder, "models") + "\"" +
-                               " && set \"OLLAMA_HOST=" + Host + ":" + OllamaPort + "\"" +
-                               " && \"" + Path.Combine(folder, "ollama.exe") + "\" serve";
-            Process process = Process.Start(new ProcessStartInfo("cmd.exe", arguments)
-            {
-                WorkingDirectory = folder,
-                UseShellExecute = true,
-                WindowStyle = ProcessWindowStyle.Minimized
-            });
-            if (process != null)
-                SessionState.SetInt(OllamaProcessIdKey, process.Id);
-            Debug.Log("[ImageServer] Starting Ollama (story interpreter) from " + folder + ".");
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[ImageServer] Couldn't start Ollama: " + e.Message);
-        }
-    }
-
-    [MenuItem("Tools/Image Server/Set Ollama Folder...")]
-    private static void SetOllamaFolder()
-    {
-        string folder = EditorUtility.OpenFolderPanel("Ollama folder (the one with ollama.exe)", OllamaFolder, "");
-        if (!string.IsNullOrEmpty(folder))
-            OllamaFolder = folder;
-    }
-
-    private static bool IsListening(int port)
-    {
-        try
-        {
-            using (TcpClient client = new TcpClient())
-            {
-                return client.ConnectAsync(Host, port).Wait(300) && client.Connected;
-            }
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    private static bool IsAlive(string processIdKey)
-    {
-        int id = SessionState.GetInt(processIdKey, 0);
-        if (id == 0)
-            return false;
-        try
-        {
-            return !Process.GetProcessById(id).HasExited;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    // ---------------------------------------------------------------- Forge (images)
-
-    [MenuItem("Tools/Image Server/Start Server")]
+    [MenuItem("Tools/Generation Server/Start Server")]
     public static void StartServer()
     {
-        if (IsServerListening() || IsLaunchedServerAlive())
+        if (IsListening() || IsLaunchedServerAlive())
             return;
-
-        string runBat = Path.Combine(Folder, "run.bat");
-        if (!File.Exists(runBat))
+        string bat = Path.Combine(ServerFolder, "start_server.bat");
+        if (!File.Exists(bat))
         {
-            Debug.LogWarning("[ImageServer] No run.bat in " + Folder +
-                             ". Set the Forge folder with Tools > Image Server > Set Forge Folder.");
+            Debug.LogWarning("[GenerationServer] No start_server.bat in " + ServerFolder + ".");
             return;
         }
-
         try
         {
-            // Forge's scripts call each other by bare name, which fails when this variable is set.
-            Process process = Process.Start(new ProcessStartInfo("cmd.exe",
-                "/c set \"NoDefaultCurrentDirectoryInExePath=\" && run.bat")
+            Process process = Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"")
             {
-                WorkingDirectory = Folder,
+                WorkingDirectory = ServerFolder,
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Minimized
             });
             if (process != null)
                 SessionState.SetInt(ProcessIdKey, process.Id);
-            Debug.Log("[ImageServer] Starting Forge from " + Folder +
-                      ". It takes a minute; tech images are generated once it's up.");
+            Debug.Log("[GenerationServer] Starting the generation server (and Forge and Ollama). " +
+                      "The first images wait a minute or two for the models to load.");
         }
         catch (Exception e)
         {
-            Debug.LogWarning("[ImageServer] Couldn't start " + runBat + ": " + e.Message);
+            Debug.LogWarning("[GenerationServer] Couldn't start " + bat + ": " + e.Message);
         }
     }
 
-    [MenuItem("Tools/Image Server/Open Forge")]
-    private static void OpenInBrowser()
+    [MenuItem("Tools/Generation Server/Check Server")]
+    private static void CheckServer()
     {
-        Application.OpenURL("http://" + Host + ":" + Port);
+        Application.OpenURL(GenerationServer.Url + "/v1/health");
+    }
+
+    [MenuItem("Tools/Generation Server/Open Server Settings")]
+    private static void OpenSettings()
+    {
+        EditorUtility.RevealInFinder(Path.Combine(ServerFolder, "server_config.json"));
     }
 
     [MenuItem(MenuAutoLaunch)]
@@ -193,21 +97,14 @@ public static class ImageServerLauncher
         return true;
     }
 
-    [MenuItem("Tools/Image Server/Set Forge Folder...")]
-    private static void SetFolder()
-    {
-        string folder = EditorUtility.OpenFolderPanel("Forge folder (the one with run.bat)", Folder, "");
-        if (!string.IsNullOrEmpty(folder))
-            Folder = folder;
-    }
-
-    private static bool IsServerListening()
+    private static bool IsListening()
     {
         try
         {
+            Uri uri = new Uri(GenerationServer.Url);
             using (TcpClient client = new TcpClient())
             {
-                return client.ConnectAsync(Host, Port).Wait(300) && client.Connected;
+                return client.ConnectAsync(uri.Host, uri.Port).Wait(300) && client.Connected;
             }
         }
         catch (Exception)

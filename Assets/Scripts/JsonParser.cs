@@ -26,11 +26,29 @@ public class JsonParser : MonoBehaviour
     public struct Data
     {
         public List<JsonParser.Technos> TechnologyTree;
-        /// <summary>How this civilisation settled its land, written by the chronicler at the start of a game.</summary>
-        public string origin;
-        /// <summary>How this civilisation paints, from its origin story: every image it makes is in this style.</summary>
-        public string style;
+        /// <summary>
+        /// Words of the latest sentences told to this civilisation, newest first: they shape its painting style.
+        /// </summary>
+        public List<string> styleWords;
+        /// <summary>This civilisation's journal: its founding, the sentences it heard, its research and discoveries.</summary>
+        public List<JournalEntry> journal;
     };
+
+    /// <summary>One entry of a civilisation's journal.</summary>
+    [Serializable]
+    public class JournalEntry
+    {
+        /// <summary>The year (game turn) it happened.</summary>
+        public int year;
+        /// <summary>founding, sentence, research, discovery, word or end.</summary>
+        public string kind;
+        public string title;
+        public string text;
+        /// <summary>The technology it's about (its picture and story are shown), if any.</summary>
+        public string tech;
+        /// <summary>The word it's about (its picture is shown), if any.</summary>
+        public string word;
+    }
 
     [Serializable]
     public class Word

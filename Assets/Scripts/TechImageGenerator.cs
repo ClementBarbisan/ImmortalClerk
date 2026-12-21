@@ -10,27 +10,25 @@ using UnityEngine.Networking;
 using Object = UnityEngine.Object;
 
 /// <summary>
-/// Generates a civilisation's own image for each technology it researches, with SD-Turbo
-/// running in a local Forge server (started with --api). The images of the parent technologies are
-/// blended and used as the img2img source, so every new technology grows out of the ones before it.
-/// SD-Turbo (about 1 B parameters) is small enough to stay on an 8 GB GPU next to Unity, so an image takes a few seconds.
+/// Generates a civilisation's own image for each technology it researches. The images are made by the
+/// generation server (see GenerationServer), which runs Forge with SD-Turbo on the machine with the GPU:
+/// this game only sends the prompt over the network. The images of the parent technologies are blended
+/// and sent as the img2img source, so every new technology grows out of the ones before it.
+/// The model, steps and sampler are the server's settings (Server/server_config.json).
 /// </summary>
 [Serializable]
 public class TechImageGenerator
 {
-    [Tooltip("When off, or when the server can't be reached, the shared images from Resources are used.")]
+    [Tooltip("When off, or when the generation server can't be reached, the shared images from Resources are used.")]
     public bool enabled = true;
-    public string serverUrl = "http://127.0.0.1:7860";
-
-    [Header("Model files (in Forge's models folders)")]
-    [Tooltip("In forge/webui/models/Stable-diffusion. SD-Turbo holds its own VAE and text encoder.")]
-    public string checkpointFile = "sd_turbo.safetensors";
-    [Tooltip("Extra VAE or text encoder files the checkpoint needs (a GGUF Flux model needs them; SD-Turbo doesn't).")]
-    public string[] moduleFiles = { };
 
     [Header("Prompt")]
     [TextArea] public string styleDescription =
-        "an ancient hand-painted picture, clear and literal, one subject on a plain background, no text or letters";
+        "a stylised hand-painted picture, recognisable subjects drawn with simplified shapes, bold colours " +
+        "and visible brush strokes, a few symbolic touches, no text or letters";
+    [Tooltip("How many words of a civilisation's latest sentences shape its own style (their traits in " +
+             "Resources/wordScenes.json), newest first.")]
+    [Range(1, 12)] public int styleWordCount = 6;
     [Tooltip("What a civilisation leaning towards religion values; used for its two strongest leanings.")]
     public string religionStyle = "sacred rituals, temples and mystic signs";
     public string socialStyle = "crowds, festivals and shared villages";
@@ -38,27 +36,23 @@ public class TechImageGenerator
     public string conquestStyle = "weapons, banners and fortifications";
 
     [Header("Generation")]
+    [Tooltip("Part of the shared images' names: change it (for example to the server's new model) to make new " +
+             "ones instead of loading those already made.")]
+    public string sharedImageTag = "sd_turbo.safetensors";
     [Tooltip("Tech images show at about 120 px in game. SD-Turbo is trained at 512.")]
     public int imageSize = 512;
-    [Tooltip("SD-Turbo is made for 1 to 4 steps. img2img runs steps x denoising strength of them.")]
-    public int steps = 4;
-    public string samplerName = "Euler a";
-    public string scheduler = "SGM Uniform";
     [Tooltip("How far a new image may move away from the blended sentence images (0 = copy, 1 = ignore them). " +
              "0.6 keeps their layout and colours; with SD-Turbo's 4 steps, 0.75 and up all give the same image, " +
              "where they barely show.")]
     [Range(0f, 1f)] public float denoisingStrength = 0.6f;
-    [Tooltip("GPU memory (MB) Forge keeps free for generating. 512 px images need little; higher keeps less " +
-             "of the model on the GPU, which makes every image slower.")]
-    public int gpuReserveMb = 1024;
-    [Tooltip("An image taking longer than this is logged as a warning (the first one also loads the model).")]
+    [Tooltip("An image taking longer than this to make is logged as a warning (the first one also loads the model).")]
     public float targetSeconds = 20f;
-    public int timeoutSeconds = 600;
-    [Tooltip("How long to keep retrying while the server is still starting up.")]
+    [Tooltip("How long to wait for an image, including waiting in the server's queue behind other players.")]
+    public int timeoutSeconds = 1800;
+    [Tooltip("How long to keep retrying while the generation server can't be reached (it may be starting).")]
     public int serverStartupWaitSeconds = 300;
 
     private static readonly HashSet<string> _warnings = new HashSet<string>();
-    private static bool _modelSelected;
 
     public static string ImageFolder(string civName)
     {
@@ -79,11 +73,11 @@ public class TechImageGenerator
     public string BuildPrompt(string techName, string phrase, List<string> parentPhrases, Vector4 civValues,
         bool hasReferences, string painterStyle = null)
     {
-        StringBuilder prompt = new StringBuilder("A picture that shows ");
+        StringBuilder prompt = new StringBuilder("A stylised painting of ");
         if (!string.IsNullOrEmpty(phrase))
-            prompt.Append(phrase).Append(" literally, the discovery of ").Append(techName);
+            prompt.Append('"').Append(phrase).Append("\", the discovery of ").Append(techName);
         else
-            prompt.Append(techName).Append(" literally, people using it");
+            prompt.Append(techName);
         prompt.Append(". ");
         if (parentPhrases.Count > 0)
             prompt.Append("It grew out of ").Append(string.Join(" and ", parentPhrases)).Append(". ");
@@ -94,12 +88,15 @@ public class TechImageGenerator
     }
 
     /// <summary>
-    /// Image prompt from the chronicler's description of the scene, painted the way this civilisation paints
-    /// (from its origin story, if it has one yet), in the shared style.
+    /// Image prompt from the chronicler's description of the scene, in the shared style, optionally with
+    /// a painter style and the sentence that led to it.
     /// </summary>
-    public string BuildScenePrompt(string scene, string painterStyle = null)
+    public string BuildScenePrompt(string scene, string painterStyle = null, string sentence = null)
     {
-        return scene.Trim() + PainterSentence(painterStyle) + " Style: " + styleDescription + ".";
+        string fromSentence = string.IsNullOrWhiteSpace(sentence)
+            ? ""
+            : " It shows \"" + sentence.Trim() + "\".";
+        return scene.Trim() + fromSentence + PainterSentence(painterStyle) + " Style: " + styleDescription + ".";
     }
 
     /// <summary>
@@ -108,13 +105,82 @@ public class TechImageGenerator
     /// </summary>
     public string BuildCivWordPrompt(string wordName, string techName, string painterStyle)
     {
-        return BuildScenePrompt(LiteralWordScene(wordName, techName), painterStyle);
+        return BuildScenePrompt(StylisedWordScene(wordName, techName), painterStyle);
     }
 
-    private static string LiteralWordScene(string wordName, string techName)
+    private static string StylisedWordScene(string wordName, string techName)
     {
-        return "A picture that shows literally what the word \"" + wordName + "\" means, in the world of " +
+        if (WordScenes.TryGetValue(wordName, out string scene) && !string.IsNullOrWhiteSpace(scene))
+            return "A stylised painting of " + scene.Trim() + ".";
+        return "A stylised painting showing what the word \"" + wordName + "\" means, in the world of " +
                techName + ".";
+    }
+
+    /// <summary>
+    /// A civilisation's own style, from the words of its latest sentences (newest first): each word adds
+    /// its visual trait, so the style keeps changing with what it is told. Null when no word has a trait.
+    /// </summary>
+    public string BuildCivStyle(List<string> recentWords)
+    {
+        if (recentWords == null)
+            return null;
+        List<string> traits = new List<string>();
+        foreach (string word in recentWords)
+        {
+            if (traits.Count >= styleWordCount)
+                break;
+            if (WordStyles.TryGetValue(word, out string trait) && !string.IsNullOrWhiteSpace(trait) &&
+                !traits.Contains(trait.Trim()))
+                traits.Add(trait.Trim());
+        }
+        return traits.Count > 0 ? string.Join(", ", traits) : null;
+    }
+
+    [Serializable] private class WordScene { public string word; public string scene; public string style; }
+    [Serializable] private class WordSceneList { public WordScene[] scenes; }
+
+    private static Dictionary<string, string> _wordScenes;
+    private static Dictionary<string, string> _wordStyles;
+
+    /// <summary>Hand-written image scene for each word, from Resources/wordScenes.json.</summary>
+    private static Dictionary<string, string> WordScenes
+    {
+        get
+        {
+            LoadWordScenes();
+            return _wordScenes;
+        }
+    }
+
+    /// <summary>Visual trait (colour, shape or texture) each word gives a style, from Resources/wordScenes.json.</summary>
+    private static Dictionary<string, string> WordStyles
+    {
+        get
+        {
+            LoadWordScenes();
+            return _wordStyles;
+        }
+    }
+
+    private static void LoadWordScenes()
+    {
+        if (_wordScenes != null)
+            return;
+        _wordScenes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _wordStyles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        TextAsset file = Resources.Load<TextAsset>("wordScenes");
+        if (file == null)
+            return;
+        WordSceneList list = JsonUtility.FromJson<WordSceneList>(file.text);
+        if (list?.scenes == null)
+            return;
+        foreach (WordScene entry in list.scenes)
+        {
+            if (string.IsNullOrEmpty(entry.word))
+                continue;
+            _wordScenes[entry.word] = entry.scene;
+            _wordStyles[entry.word] = entry.style;
+        }
     }
 
     private static string PainterSentence(string painterStyle)
@@ -122,7 +188,7 @@ public class TechImageGenerator
         if (string.IsNullOrWhiteSpace(painterStyle))
             return "";
         string style = painterStyle.Trim();
-        return " Colours and materials: " + style + (style.EndsWith(".") ? "" : ".");
+        return " Painted with " + style + (style.EndsWith(".") ? "" : ".");
     }
 
     /// <summary>The civilisation's two strongest leanings, as a sentence.</summary>
@@ -152,7 +218,7 @@ public class TechImageGenerator
         foreach (JsonParser.Word word in tech.words.subjects) words.Add(word.name);
         foreach (JsonParser.Word word in tech.words.verbs) words.Add(word.name);
         foreach (JsonParser.Word word in tech.words.objects) words.Add(word.name);
-        string prompt = "A picture that shows " + tech.name + " literally, people practising it";
+        string prompt = "A stylised painting of " + tech.name + ", people practising it";
         if (words.Count > 0)
             prompt += ", with " + string.Join(", ", words);
         return prompt + ". Style: " + styleDescription + ".";
@@ -160,7 +226,7 @@ public class TechImageGenerator
 
     private string BuildWordPrompt(string wordName, string techName)
     {
-        return LiteralWordScene(wordName, techName) + " Style: " + styleDescription + ".";
+        return StylisedWordScene(wordName, techName) + " Style: " + styleDescription + ".";
     }
 
     // ---------------------------------------------------------------- Shared images
@@ -172,7 +238,8 @@ public class TechImageGenerator
     private string SharedImagePath(string folder, string name, string prompt)
     {
         uint hash = 2166136261;
-        foreach (char c in prompt + "|" + checkpointFile + "|" + imageSize + "|" + steps)
+        // "|4" was the step count, when it was set here: kept so the images already made are still found.
+        foreach (char c in prompt + "|" + sharedImageTag + "|" + imageSize + "|4")
             hash = (hash ^ c) * 16777619;
         return Path.Combine(Application.persistentDataPath, "TechImages", folder,
             name + "_" + hash.ToString("x8") + ".png");
@@ -182,7 +249,12 @@ public class TechImageGenerator
     /// Loads or generates the shared images: first the starting techs (no dependencies),
     /// then every word, those of the starting techs first since they can be used right away.
     /// </summary>
-    public IEnumerator GenerateSharedImages(List<JsonParser.Technos> techs)
+    /// <summary>
+    /// Shared images of the starting techs and of the words the player already knows: the starting techs' words,
+    /// plus, in a loaded game, the words found before. Other words get their images when they are discovered
+    /// (Civilisation.PaintNewWordEverywhere), not before.
+    /// </summary>
+    public IEnumerator GenerateSharedImages(List<JsonParser.Technos> techs, ICollection<string> knownWords = null)
     {
         if (!enabled)
             yield break;
@@ -204,11 +276,20 @@ public class TechImageGenerator
             List<JsonParser.Word> words = new List<JsonParser.Word>(tech.words.subjects);
             words.AddRange(tech.words.verbs);
             words.AddRange(tech.words.objects);
+            bool startingTech = tech.dependances.Count == 0;
             foreach (JsonParser.Word word in words)
             {
                 string wordName = word.name;
-                if (!done.Add(wordName))
+                bool known = startingTech || (knownWords != null && knownWords.Contains(wordName));
+                if (!known || !done.Add(wordName))
                     continue;
+                // A word found in an earlier session keeps the image painted when it was discovered.
+                string discovered = Path.Combine(ImageFolder("_sentences"), wordName + ".png");
+                if (!startingTech && TryLoad(discovered, out Texture2D found))
+                {
+                    TechImageLibrary.SetWordSprite(wordName, TechImageLibrary.ToSprite(found, true));
+                    continue;
+                }
                 yield return LoadOrGenerate("_words", wordName, BuildWordPrompt(wordName, tech.name),
                     sprite => TechImageLibrary.SetWordSprite(wordName, sprite));
             }
@@ -267,196 +348,91 @@ public class TechImageGenerator
         return files;
     }
 
-    // ---------------------------------------------------------------- Forge
+    // ---------------------------------------------------------------- Generation server
 
     /// <summary>
-    /// Generates an image, saves it to outputPath and passes it to onDone.
-    /// With parent images it runs img2img on their blend, otherwise txt2img.
+    /// Asks the generation server for an image, saves it to outputPath and passes it to onDone.
+    /// With parent images it sends their blend for img2img, otherwise it's txt2img.
     /// </summary>
     public IEnumerator Generate(string label, string prompt, List<Sprite> parents, string outputPath,
         Action<Texture2D> onDone)
     {
-        string url = serverUrl.TrimEnd('/');
         float giveUpTime = Time.realtimeSinceStartup + serverStartupWaitSeconds;
-        if (!_modelSelected)
+        ImageRequest body = new ImageRequest
         {
-            yield return SelectModel(url, giveUpTime);
-            if (!_modelSelected)
-                yield break;
-        }
-
-        Txt2ImgRequest body;
-        string endpoint;
-        if (parents.Count > 0)
-        {
-            body = new Img2ImgRequest
-            {
-                init_images = new[] { BlendToBase64(parents) },
-                denoising_strength = denoisingStrength
-            };
-            endpoint = "/sdapi/v1/img2img";
-        }
-        else
-        {
-            body = new Txt2ImgRequest();
-            endpoint = "/sdapi/v1/txt2img";
-        }
-        body.prompt = prompt;
-        body.steps = steps;
-        body.sampler_name = samplerName;
-        body.scheduler = scheduler;
-        body.width = imageSize;
-        body.height = imageSize;
+            label = label,
+            prompt = prompt,
+            width = imageSize,
+            height = imageSize,
+            init_image = parents.Count > 0 ? BlendToBase64(parents) : "",
+            denoising_strength = denoisingStrength
+        };
 
         Reply reply = new Reply();
         string json = JsonUtility.ToJson(body);
-        // Includes waiting behind other images in Forge's queue: that's how long the player waits.
+        // Includes waiting behind other images in the server's queue: that's how long the player waits.
         float started = Time.realtimeSinceStartup;
-        yield return Send(() => PostJson(url + endpoint, json), reply, giveUpTime);
+        yield return Send(() => GenerationServer.Post("/v1/image", json, timeoutSeconds), reply, giveUpTime);
         float seconds = Time.realtimeSinceStartup - started;
         if (!reply.ok)
         {
-            Warn("Forge couldn't generate " + label + " (" + reply.Describe() + "). " +
-                 "Is it running at " + serverUrl + " with --api?");
+            Warn("The generation server couldn't make " + label + " (" + reply.error + "). " +
+                 "Is Server/start_server.bat running, at " + GenerationServer.Url + "?");
             yield break;
         }
 
-        ForgeReply response = JsonUtility.FromJson<ForgeReply>(reply.text);
-        if (response == null || response.images == null || response.images.Length == 0)
+        ImageReply response = JsonUtility.FromJson<ImageReply>(reply.text);
+        if (response == null || string.IsNullOrEmpty(response.image))
         {
-            Warn("Forge returned no image for " + label + ".");
+            Warn("The generation server returned no image for " + label + ".");
             yield break;
         }
-        byte[] png = Convert.FromBase64String(response.images[0]);
+        byte[] png = Convert.FromBase64String(response.image);
         Texture2D texture = new Texture2D(2, 2);
         if (!texture.LoadImage(png))
         {
-            Warn("Couldn't read the image Forge made for " + label + ".");
+            Warn("Couldn't read the image the server made for " + label + ".");
             Object.Destroy(texture);
             yield break;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
         File.WriteAllBytes(outputPath, png);
-        string timing = "[TechImageGenerator] " + label + ": " + seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s";
-        if (seconds > targetSeconds)
+        string timing = "[TechImageGenerator] " + label + ": " +
+                        seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s (made in " +
+                        response.seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s, queued " +
+                        response.waited.ToString("0.0", CultureInfo.InvariantCulture) + " s)";
+        if (response.seconds > targetSeconds)
             Debug.LogWarning(timing + ", over the " + targetSeconds + " s target. Is something else using the GPU?");
         else
             Debug.Log(timing);
         onDone(texture);
     }
 
-    /// <summary>
-    /// Points Forge at the checkpoint and any extra VAE or text encoders it needs, once per session.
-    /// Forge wants the modules' full paths, so they're looked up from its module list.
-    /// Forge loads the checkpoint on the first image, so that one takes longer.
-    /// </summary>
-    private IEnumerator SelectModel(string url, float giveUpTime)
-    {
-        Reply modules = new Reply();
-        yield return Send(() => UnityWebRequest.Get(url + "/sdapi/v1/sd-modules"), modules, giveUpTime);
-        if (!modules.ok)
-        {
-            Warn("Couldn't list Forge's modules (" + modules.Describe() + ").");
-            yield break;
-        }
-        ModuleList list = JsonUtility.FromJson<ModuleList>("{\"items\":" + modules.text + "}");
-        List<string> paths = new List<string>();
-        foreach (string file in moduleFiles)
-        {
-            ModuleInfo found = Array.Find(list.items, m => Path.GetFileName(m.filename) == file);
-            if (found == null)
-            {
-                Warn("Forge has no " + file + " in its VAE or text_encoder folders.");
-                yield break;
-            }
-            paths.Add(found.filename);
-        }
-
-        StringBuilder options = new StringBuilder("{\"sd_model_checkpoint\":\"")
-            .Append(EscapeJson(checkpointFile))
-            .Append("\",\"forge_inference_memory\":").Append(gpuReserveMb.ToString(CultureInfo.InvariantCulture))
-            .Append(",\"forge_additional_modules\":[");
-        for (int i = 0; i < paths.Count; i++)
-            options.Append(i > 0 ? "," : "").Append('"').Append(EscapeJson(paths[i])).Append('"');
-        options.Append("]}");
-
-        // Forge lists the checkpoints it found at startup, and it keeps running between sessions:
-        // a checkpoint added since then is only known after a refresh.
-        Reply refresh = new Reply();
-        yield return Send(() => PostJson(url + "/sdapi/v1/refresh-checkpoints", "{}"), refresh, 0f);
-
-        Reply set = new Reply();
-        string body = options.ToString();
-        yield return Send(() => PostJson(url + "/sdapi/v1/options", body), set, 0f);
-        if (!set.ok)
-        {
-            Warn("Forge refused the model settings (" + set.Describe() + "). " +
-                 "Is " + checkpointFile + " in forge/webui/models/Stable-diffusion?");
-            yield break;
-        }
-        _modelSelected = true;
-    }
-
-    private static string EscapeJson(string s)
-    {
-        return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
-    }
-
     [Serializable]
-    private class Txt2ImgRequest
+    private class ImageRequest
     {
+        public string label;
         public string prompt;
-        public string negative_prompt = "";
-        public int steps;
-        // SD-Turbo is distilled to work without classifier-free guidance (1 = off).
-        public float cfg_scale = 1f;
-        public string sampler_name;
-        public string scheduler;
         public int width;
         public int height;
-        public long seed = -1;
-    }
-
-    [Serializable]
-    private class Img2ImgRequest : Txt2ImgRequest
-    {
-        public string[] init_images;
+        // Empty for txt2img.
+        public string init_image;
         public float denoising_strength;
     }
 
     [Serializable]
-    private class ForgeReply
+    private class ImageReply
     {
-        public string[] images;
-    }
-
-    [Serializable]
-    private class ModuleList
-    {
-        public ModuleInfo[] items;
-    }
-
-    [Serializable]
-    private class ModuleInfo
-    {
-        public string model_name;
-        public string filename;
+        public string image;
+        public float seconds;
+        public float waited;
     }
 
     // ---------------------------------------------------------------- HTTP
 
-    private static UnityWebRequest PostJson(string url, string json)
-    {
-        UnityWebRequest request = new UnityWebRequest(url, "POST");
-        request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
-        request.downloadHandler = new DownloadHandlerBuffer();
-        request.SetRequestHeader("Content-Type", "application/json");
-        return request;
-    }
-
     /// <summary>
-    /// Sends a request, retrying while the server can't be reached until giveUpTime
-    /// (it may still be starting: it's launched when entering Play mode).
+    /// Sends a request, retrying while the generation server can't be reached until giveUpTime
+    /// (it may still be starting: in the Editor it's launched when entering Play mode).
     /// </summary>
     private IEnumerator Send(Func<UnityWebRequest> create, Reply reply, float giveUpTime)
     {
@@ -464,7 +440,6 @@ public class TechImageGenerator
         {
             using (UnityWebRequest request = create())
             {
-                request.timeout = timeoutSeconds;
                 UnityWebRequestAsyncOperation operation;
                 try
                 {
@@ -478,14 +453,12 @@ public class TechImageGenerator
                 }
                 yield return operation;
 
-                // Forge answers 404 for a moment while its API is starting.
-                bool notUpYet = request.result == UnityWebRequest.Result.ConnectionError ||
-                                request.responseCode == 404;
+                // The server waits for Forge itself; only an unreachable server is retried here.
+                bool notUpYet = request.result == UnityWebRequest.Result.ConnectionError;
                 if (!notUpYet || Time.realtimeSinceStartup >= giveUpTime)
                 {
                     reply.ok = request.result == UnityWebRequest.Result.Success;
-                    reply.code = request.responseCode;
-                    reply.error = request.error;
+                    reply.error = reply.ok ? null : GenerationServer.DescribeError(request);
                     reply.text = request.downloadHandler != null ? request.downloadHandler.text : null;
                     yield break;
                 }
@@ -497,15 +470,8 @@ public class TechImageGenerator
     private class Reply
     {
         public bool ok;
-        public long code;
         public string error;
         public string text;
-
-        public string Describe()
-        {
-            string details = string.IsNullOrEmpty(text) ? "" : ": " + (text.Length > 500 ? text.Substring(0, 500) : text);
-            return (error ?? "HTTP " + code) + details;
-        }
     }
 
     // ---------------------------------------------------------------- Images
