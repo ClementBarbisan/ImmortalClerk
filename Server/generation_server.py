@@ -20,6 +20,10 @@ Safe to put on the internet:
 - Forge and Ollama stay reachable only from this computer.
 
 Only the Python standard library is used: Forge's bundled Python runs it (see start_server.bat).
+
+Silent mode (--silent, or when run by pythonw.exe): no window at all. The server writes to logs/server.log and
+starts Forge and Ollama without windows, their output in logs/forge.log and logs/ollama.log. A second copy
+started while one is running exits quietly, so it can be started at every logon (Register-Autostart.ps1).
 """
 
 import base64
@@ -40,6 +44,13 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FLAGS = {a for a in sys.argv[1:] if a.startswith("--")}
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+# pythonw.exe has no console: there is nowhere to print.
+SILENT = "--silent" in FLAGS or sys.stdout is None
+LOG_DIR = os.path.join(HERE, "logs")
+_log_file = None
+_log_lock = threading.Lock()
 MAX_BODY = 16 * 1024 * 1024
 MAX_TEXT = 8000
 
@@ -85,7 +96,35 @@ DEFAULT_CONFIG = {
 
 
 def log(message):
-    print(time.strftime("%H:%M:%S ") + message, flush=True)
+    line = time.strftime("%H:%M:%S ") + message
+    if not SILENT:
+        print(line, flush=True)
+        return
+    global _log_file
+    with _log_lock:
+        if _log_file is None:
+            os.makedirs(LOG_DIR, exist_ok=True)
+            path = os.path.join(LOG_DIR, "server.log")
+            # Keeps one older log; a new one starts past 5 MB.
+            if os.path.exists(path) and os.path.getsize(path) > 5 * 1024 * 1024:
+                os.replace(path, path + ".old")
+            _log_file = open(path, "a", encoding="utf-8")
+            _log_file.write("\n" + time.strftime("%Y-%m-%d") + "\n")
+        _log_file.write(line + "\n")
+        _log_file.flush()
+
+
+def backend_window():
+    """How Forge and Ollama are started: in their own windows, or hidden with their output in a log file."""
+    if not SILENT:
+        return {"creationflags": subprocess.CREATE_NEW_CONSOLE}
+
+
+def backend_output(name):
+    os.makedirs(LOG_DIR, exist_ok=True)
+    out = open(os.path.join(LOG_DIR, name + ".log"), "a", encoding="utf-8", errors="replace")
+    return {"creationflags": subprocess.CREATE_NO_WINDOW, "stdout": out, "stderr": subprocess.STDOUT,
+            "stdin": subprocess.DEVNULL}
 
 
 def merge(base, override):
@@ -100,8 +139,8 @@ def merge(base, override):
 
 def load_config():
     path = os.path.join(HERE, "server_config.json")
-    if len(sys.argv) > 1:
-        path = os.path.abspath(sys.argv[1])
+    if ARGS:
+        path = os.path.abspath(ARGS[0])
     config = DEFAULT_CONFIG
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -254,7 +293,7 @@ class Forge:
         env.pop("NoDefaultCurrentDirectoryInExePath", None)
         # Forge listens on 127.0.0.1 only (no --listen): the game reaches it through this server.
         self.process = subprocess.Popen(["cmd.exe", "/c", "run.bat"], cwd=self.config["folder"], env=env,
-                                        creationflags=subprocess.CREATE_NEW_CONSOLE)
+                                        **(backend_window() or backend_output("forge")))
         log("Starting Forge from " + self.config["folder"] + " (the first start takes a few minutes).")
 
     def up(self):
@@ -357,7 +396,7 @@ class Ollama:
         env["OLLAMA_MODELS"] = os.path.join(self.config["folder"], "models")
         env["OLLAMA_HOST"] = "127.0.0.1:%d" % self.port
         self.process = subprocess.Popen([exe, "serve"], cwd=self.config["folder"], env=env,
-                                        creationflags=subprocess.CREATE_NEW_CONSOLE)
+                                        **(backend_window() or backend_output("ollama")))
         log("Starting Ollama from " + self.config["folder"])
 
     def up(self):
@@ -597,6 +636,13 @@ class Handler(BaseHTTPRequestHandler):
 class GenerationServer(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
+    # On Windows, address reuse lets a second copy bind the same port unnoticed: the port must be ours alone.
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     def __init__(self, config):
         self.config = config
@@ -657,7 +703,12 @@ def main():
         log("Refusing to listen on %s without a key: set \"keys\" in server_config.json "
             "(or listen on 127.0.0.1 only)." % config["host"])
         sys.exit(1)
-    server = GenerationServer(config)
+    try:
+        server = GenerationServer(config)
+    except OSError as e:
+        # Started at logon while a copy is already running: that copy serves.
+        log("Port %s is taken (%s): is the server already running? Exiting." % (config["port"], e))
+        sys.exit(0 if SILENT else 1)
     if config["start_backends"]:
         server.forge.start()
         server.ollama.start()

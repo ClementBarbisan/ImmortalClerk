@@ -203,6 +203,40 @@ The development settings listen on `127.0.0.1` without a key, so only this compu
 another machine, install the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to
 `server_config.json`.
 
+### Starting it silently at logon
+
+The server can run with no window at all. It uses Forge's windowless Python (`pythonw.exe`), and Forge and
+Ollama start hidden too. Everything they print goes to `Server\logs`:
+- `server.log`; past 5 MB, the previous one is kept as `server.log.old`,
+- `forge.log`,
+- `ollama.log`.
+
+To start it silently every time you log on, and right away, run this from the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Server\Register-Autostart.ps1 -StartNow
+```
+
+This registers the Windows task "ImmortalClerk Generation Server". If Windows refuses to register it, run the
+same command from an administrator PowerShell.
+
+| Task | Command |
+| --- | --- |
+| Register without starting now | `powershell -ExecutionPolicy Bypass -File Server\Register-Autostart.ps1` |
+| Stop it until the next logon | `Stop-ScheduledTask -TaskName "ImmortalClerk Generation Server"` |
+| Remove it | `powershell -ExecutionPolicy Bypass -File Server\Register-Autostart.ps1 -Remove` |
+| Start silently once, without a task | `forge\system\python\pythonw.exe Server\generation_server.py --silent` |
+| Use another Python | add `-Python <path to pythonw.exe>` to the register command |
+
+Stopping or removing the task stops the server itself. Forge and Ollama keep running until you close them or
+log off.
+
+The task restarts the server within a minute if it stops. Starting a second copy is harmless: when the port is
+already taken, it writes that to `server.log` and exits.
+
+The installer has its own startup task, with the same name, which runs the server with a console window. Use
+one or the other on a given computer.
+
 ### How the game finds the server
 
 `GenerationServer.cs` reads its settings in this order. A later source overrides an earlier one, value by value:
