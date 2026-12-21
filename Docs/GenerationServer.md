@@ -1,0 +1,342 @@
+# Generation server
+
+ImmortalClerk doesn't make its pictures and stories itself. Every game instance asks the **generation server**
+for them over the network. The server runs on one Windows computer with an NVIDIA GPU, next to two programs it
+starts and drives:
+
+- **Forge** (Stable Diffusion WebUI Forge) with the **SD-Turbo** model, for the pictures;
+- **Ollama** with **Llama 3.2 3B**, for the stories and the image descriptions.
+
+```
+ game (player 1) ─┐                      ┌─ Forge  127.0.0.1:7860   (pictures)
+ game (player 2) ─┼─ HTTPS :8790 ─ server┤
+ game (Editor)   ─┘   key + pinned cert  └─ Ollama 127.0.0.1:11435  (stories)
+```
+
+Only the server can be reached from outside. Forge and Ollama accept connections only from that computer.
+
+This page has four parts:
+
+1. [Hosting a server](#1-hosting-a-server): for whoever runs the GPU computer.
+2. [Connecting as a player](#2-connecting-as-a-player).
+3. [Security](#3-security).
+4. [Developer reference](#4-developer-reference): API, settings, files, building the installer.
+
+---
+
+## 1. Hosting a server
+
+### Requirements
+
+- Windows 10 or 11, with an NVIDIA GPU that has 6 GB of video memory or more.
+- About 25 GB of free disk space.
+- A router where you can forward a port, to be reachable from the internet.
+
+### Install
+
+1. Get the installer: `Builds/ServerInstaller/ImmortalClerkServer-Installer.zip`. To make it yourself, see
+   [Building the installer](#building-the-installer).
+2. Unzip it on the server computer and double-click **`Install.bat`**. Accept the administrator prompt.
+3. Wait. The first time, it downloads Forge, Ollama and their models (about 8 GB). An interrupted download
+   resumes where it stopped.
+
+   Afterwards, the server starts and Forge installs its own Python packages, which takes 10 to 20 minutes.
+   Follow it in `C:\ImmortalClerkServer\Server\logs\server.log`.
+4. Open **`C:\ImmortalClerkServer\connection.txt`**. It has the server's address, its certificate fingerprint
+   and, for each player, a key and the exact settings to give them.
+
+Options go after `Install.bat` in a command prompt, for example `Install.bat -Players 4 -PublicHost clerk.example.org`:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `-Players N` | 1 | How many access keys to make, one per player or group. Only used on the first install. |
+| `-PublicHost name` | none | The address players use from the internet: a domain name or your public IP. Used in `connection.txt` and in the certificate. |
+| `-Port N` | 8790 | The TCP port players connect to. |
+| `-InstallDir path` | `C:\ImmortalClerkServer` | Where everything goes. |
+| `-AtStartup` | off | Start the server with Windows, even when nobody is logged on. By default it starts when you log on. |
+| `-Source folder` | none | Copy `forge` and `ollama` from this folder instead of downloading them. An offline package is found automatically. |
+| `-ForgeFolder` / `-OllamaFolder` | none | Use an existing Forge or Ollama where it is, without copying it. |
+| `-NoSystemChanges` | off | Skip the firewall rule and the startup task. For a test install without administrator rights. |
+| `-NoStart` | off | Don't start the server at the end. |
+
+What the installer sets up:
+
+| What | Where |
+| --- | --- |
+| Server, settings, certificate, logs | `C:\ImmortalClerkServer\Server\` |
+| Forge and its model | `C:\ImmortalClerkServer\forge\` |
+| Ollama and its model | `C:\ImmortalClerkServer\ollama\` |
+| Players' connection details | `C:\ImmortalClerkServer\connection.txt` |
+| Firewall rule (inbound TCP 8790) | Windows Firewall, "ImmortalClerk Generation Server" |
+| Startup task, restarted if it stops | Task Scheduler, "ImmortalClerk Generation Server" |
+
+### Making it reachable from the internet
+
+1. **Fixed local address.** In your router, reserve an address for the server computer (a "DHCP reservation"),
+   so it keeps the same one.
+2. **Port forwarding.** Forward TCP port 8790 to that address. `connection.txt` lists the computer's local
+   addresses.
+3. **Public address.** Players need your public address, shown on the router's status page.
+
+   If it changes from time to time, use a free dynamic DNS service, which gives you a name like
+   `clerk.duckdns.org` that follows your address. Then run `Install.bat -PublicHost clerk.duckdns.org` again.
+   The keys and certificate are kept.
+4. **Check from outside.** From another network, for example a phone's connection, start the game with the
+   player settings and look for `[GenerationServer]` lines in its log.
+
+Some internet providers put customers behind a shared address ("CGNAT"), where port forwarding can't work. If
+forwarding is set up and still nothing gets through, ask your provider for a public IPv4 address. You can also
+rent a GPU machine in the cloud and install the server there.
+
+### Managing the server
+
+| Task | How |
+| --- | --- |
+| Add a player | `powershell -ExecutionPolicy Bypass -File C:\ImmortalClerkServer\Server\New-PlayerKey.ps1 -PublicHost <name>`, then restart the server. It prints the new player's settings. |
+| Remove a player | Delete their key from `"keys"` in `Server\server_config.json`, then restart the server. |
+| Restart | Task Scheduler › "ImmortalClerk Generation Server" › End, then Run. Or restart the computer. |
+| See what it does | `Server\logs\server.log`: one line per picture and story, plus blocked addresses. |
+| Update | Run `Install.bat` from a newer installer. Keys, certificate and hand-edited settings are kept. |
+| Uninstall | `Uninstall.bat` removes the task and the firewall rule. `Uninstall.bat -DeleteFiles` also deletes the install folder. |
+| New certificate | Delete `Server\cert.pem` and `Server\key.pem`, run `Install.bat` again, and send every player the new fingerprint. |
+
+---
+
+## 2. Connecting as a player
+
+The host sends you three things: the server's **address**, your **key**, and the server's **certificate
+fingerprint** (64 letters and digits). Give them to the game in one of these ways:
+
+**A settings file next to the game.** Create `generationServer.json` in the folder that holds `ImmortalClerk.exe`:
+
+```json
+{"url": "https://clerk.example.org:8790", "key": "your-key", "cert": "AB12...64 characters...EF"}
+```
+
+**Or the command line**, for example in a shortcut:
+
+```
+ImmortalClerk.exe -server https://clerk.example.org:8790 -server-key your-key -server-cert AB12...EF
+```
+
+**Or environment variables:** `IMMORTALCLERK_SERVER`, `IMMORTALCLERK_SERVER_KEY` and `IMMORTALCLERK_SERVER_CERT`.
+
+When nothing is set, the game looks for a server on its own computer (`http://127.0.0.1:8790`).
+
+Keep your key private. Anyone who has it can use the host's GPU in your name.
+
+### When it doesn't work
+
+The game's log (`Player.log`, or the Console in the Editor) explains what went wrong:
+
+| Message | Meaning |
+| --- | --- |
+| `Wrong or missing X-ImmortalClerk-Key (HTTP 401)` | The key is wrong or missing. Copy it again, without spaces. |
+| `Too many wrong keys from this address (HTTP 403)` | Too many wrong keys were sent from your address. Wait 15 minutes, then try with the right key. |
+| `Too many requests for this key (HTTP 429)` / `Too many ... requests waiting` | You hit your limit. The game catches up by itself, so wait a little. |
+| `The server's certificate isn't the expected one` | The fingerprint doesn't match. Either it was mistyped, the host made a new certificate, or something between you and the server is posing as it. Ask the host. |
+| `Cannot connect to destination host` / timeout | The server is off, the port isn't forwarded, or the address is wrong. |
+| `... isn't HTTPS` warning | The address starts with `http://`, so your key would cross the internet unencrypted. Use `https://`. |
+
+If the server can't be reached, the game keeps working with its shared default images and uses the words alone
+for the stories.
+
+---
+
+## 3. Security
+
+What protects the server when it's on the internet:
+
+- **Keys.** Every request needs a key from `"keys"`, compared in constant time. A server listening beyond its
+  own computer **refuses to start** without at least one key.
+- **HTTPS only.** TLS 1.2 or later. Plain HTTP connections to the port are dropped.
+- **Pinned certificate.** The certificate is self-signed, so no certificate authority vouches for it. Instead,
+  the game is given its SHA-256 fingerprint and refuses any server whose certificate doesn't match, so nobody
+  can pose as your server or read the traffic. Without a fingerprint, an `https` server must have a certificate
+  from a public authority.
+- **Blocking.** An address that sends 10 wrong keys within 10 minutes is refused for 15 minutes.
+- **Limits per key.**
+  - At most 96 pictures and 24 stories waiting at once, and 240 requests a minute.
+  - At most 64 connections in all.
+  - A connection gets 60 seconds to send its request.
+  - Bodies are capped at 16 MB and texts at 8000 characters.
+- **Fair turns.** Game instances are served in turns, so one game generating its start images doesn't starve
+  the others.
+- **Backends stay private.** Forge and Ollama listen only on `127.0.0.1`. Players can't reach them, so they
+  can't change Forge's settings or models.
+- **Secret files.** `server_config.json` (the keys), `key.pem` (the certificate's private key) and
+  `connection.txt` can be read only by administrators, SYSTEM and the user who installed.
+
+What it doesn't do:
+
+- **Per-player secrecy within a key.** Everyone who shares a key shares its limits, and can't be told apart in
+  the logs.
+- **Content filtering.** A player with a key can send any prompt to the image and story models.
+- **Updates to Forge and Ollama.** Run their own updates from time to time.
+- **Protection from large floods.** A real denial-of-service attack has to be stopped upstream, by your
+  provider or a proxy.
+
+---
+
+## 4. Developer reference
+
+### Files
+
+| File | Role |
+| --- | --- |
+| `Server/generation_server.py` | The server. Python standard library only, run by Forge's bundled Python. |
+| `Server/server_config.json` | Settings for running the server on the development computer: it listens on 127.0.0.1, with no key. |
+| `Server/start_server.bat` | Starts it by hand, with Forge's Python. |
+| `Server/Installer/` | Installer scripts: `Install.bat`, `Install-Server.ps1`, `New-PlayerKey.ps1`, `Uninstall*`, `Build-Installer.ps1`, `README.txt`. |
+| `Assets/Scripts/GenerationServer.cs` | The game's client: address, key, pinned certificate, requests. |
+| `Assets/Scripts/TechImageGenerator.cs` | Asks for pictures (technologies, words, the sentence's influence). |
+| `Assets/Scripts/StoryInterpreter.cs` | Asks for stories and image descriptions. |
+| `Assets/Scripts/Editor/ImageServerLauncher.cs` | The Editor's **Tools › Generation Server** menu: Start Server, Check Server, Open Server Settings, Launch On Play. |
+
+### Running it during development
+
+On the development computer, Forge and Ollama are in `forge/` and `ollama/` at the project root (both ignored
+by git). **Tools › Generation Server › Start Server** runs `Server/start_server.bat`. With **Launch On Play**
+ticked, the server starts when you press Play and isn't running yet.
+
+The development settings listen on `127.0.0.1` without a key, so only this computer can use them. To test from
+another machine, install the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to
+`server_config.json`.
+
+### How the game finds the server
+
+`GenerationServer.cs` reads its settings in this order. A later source overrides an earlier one, value by value:
+
+1. `Assets/Resources/generationServer.json`, built into the game. It sets the defaults of a build you
+   distribute.
+2. `generationServer.json` next to the executable. In the Editor, that's the project root, which is ignored by
+   git because it holds a key.
+3. Environment variables `IMMORTALCLERK_SERVER`, `IMMORTALCLERK_SERVER_KEY` and `IMMORTALCLERK_SERVER_CERT`.
+4. Command-line options `-server`, `-server-key` and `-server-cert`.
+
+With none of them, the default is `http://127.0.0.1:8790`. The fingerprint may contain colons or spaces and is
+compared without them, case ignored.
+
+Each game instance sends an `X-Client-Id` header (the computer's name plus a random suffix). The server uses it
+to take turns.
+
+### API
+
+Every request needs the `X-ImmortalClerk-Key` header (when the server has keys) and should send `X-Client-Id`.
+Bodies are JSON. Errors come back as `{"error": "..."}` with an HTTP status.
+
+**`GET /v1/health`**
+
+```json
+{"ok": true, "images": true, "stories": true, "queue": {"images": 0, "stories": 0}, "clients": 2}
+```
+
+`images` and `stories` say whether Forge and Ollama answer. `clients` counts instances seen in the last
+10 minutes.
+
+**`POST /v1/image`**
+
+```json
+{"label": "farming", "prompt": "art nouveau illustration of ...", "width": 512, "height": 512,
+ "init_image": "<base64 PNG, optional>", "denoising_strength": 0.6}
+```
+
+Returns `{"image": "<base64 PNG>", "seconds": 1.2, "waited": 0.4}`.
+
+- With `init_image`, Forge's img2img is used, with `denoising_strength` between 0 and 1; otherwise txt2img.
+- Sizes are rounded down to a multiple of 8, then clamped between 64 and `forge.max_size`.
+- `label` only appears in the log.
+
+**`POST /v1/chat`**
+
+```json
+{"what": "story of farming", "system": "You are ...", "user": "...", "format": "json", "temperature": 0.9}
+```
+
+Returns `{"content": "<the model's answer>"}`.
+
+- `format` is optional: `"json"` or a JSON schema, passed to Ollama.
+- `temperature` is clamped between 0 and 2.
+
+**Status codes**
+
+| Code | Meaning |
+| --- | --- |
+| 400 | The request is malformed. |
+| 401 | The key is wrong or missing. |
+| 403 | The address is blocked. |
+| 404 | Unknown path. |
+| 413 | The body is too large. |
+| 429 | A limit was reached. |
+| 502 | Forge or Ollama refused the request. |
+| 503 | Forge or Ollama isn't answering. |
+| 504 | The request waited longer than `request_timeout_seconds`. |
+
+### `server_config.json`
+
+Every setting is optional. Defaults are in `DEFAULT_CONFIG` in `generation_server.py`. You can give another
+file as the first argument: `python generation_server.py other.json`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `host` | `127.0.0.1` | Where to listen. `0.0.0.0` means every network; that requires keys. |
+| `port` | 8790 | Port. |
+| `keys` | `[]` | Accepted keys. `key` (a single string) is still read, for older files. |
+| `tls` | none | `{"cert": "cert.pem", "key": "key.pem"}`, paths relative to the server's folder: HTTPS only. |
+| `limits.max_connections` | 64 | Connections at once. Past it, new ones are dropped. |
+| `limits.queued_images_per_key` | 96 | Pictures waiting per key. |
+| `limits.queued_stories_per_key` | 24 | Stories waiting per key. |
+| `limits.requests_per_minute_per_key` | 240 | Requests per key per minute. |
+| `limits.failed_keys_before_block` | 10 | Wrong keys (within 10 minutes) before an address is blocked. |
+| `limits.block_minutes` | 15 | How long it stays blocked. |
+| `start_backends` | true | Start Forge and Ollama if they aren't running. |
+| `backend_startup_seconds` | 600 | How long to wait for them to answer. |
+| `request_timeout_seconds` | 1800 | How long a request may wait in the queue and run. |
+| `forge.folder` | `../forge` | Forge's folder, relative to the server's folder. |
+| `forge.url` | `http://127.0.0.1:7860` | Where Forge answers. |
+| `forge.checkpoint` | `sd_turbo.safetensors` | Model file in `webui/models/Stable-diffusion`. |
+| `forge.modules` | `[]` | Extra VAE or text-encoder files, for models that need them. |
+| `forge.steps`, `sampler`, `scheduler`, `cfg_scale` | 4, Euler a, SGM Uniform, 1.0 | Generation settings, tuned for SD-Turbo. |
+| `forge.gpu_reserve_mb` | 1024 | GPU memory Forge leaves free. |
+| `forge.max_size` | 1024 | Largest picture side. |
+| `ollama.folder` | `../ollama` | Ollama's folder; its models are in `models/`. |
+| `ollama.port` | 11435 | Ollama's port. Not the usual 11434, so it doesn't clash with a system-wide Ollama. |
+| `ollama.model` | `llama3.2:3b` | Story model. |
+| `ollama.run_on_cpu` | false | Keep the GPU for Forge. |
+| `ollama.keep_alive` | `30m` | How long Ollama keeps the model loaded. |
+
+At startup the server prints its addresses, how many keys it has and the certificate fingerprint.
+
+### Building the installer
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Server\Installer\Build-Installer.ps1
+```
+
+This makes `Builds/ServerInstaller/ImmortalClerkServer-Installer.zip`, a few dozen KB. It holds the
+installer scripts, the server, `README.txt` and this page, and downloads everything else on the server
+computer:
+
+| What | From |
+| --- | --- |
+| Forge (CUDA 12.1, Torch 2.3.1 package) | github.com/lllyasviel/stable-diffusion-webui-forge |
+| 7-Zip extractor, to unpack Forge (if 7-Zip isn't installed) | 7-zip.org |
+| Ollama for Windows | github.com/ollama/ollama |
+| SD-Turbo | huggingface.co/stabilityai/sd-turbo |
+| Llama 3.2 3B | Ollama's library, via `ollama pull` |
+
+With `-WithComponents`, the build also copies this project's `forge/` and `ollama/` folders next to the
+installer, without Forge's outputs and caches. The result is an offline package of about 26 GB: copy the whole
+folder to the server computer and run `Install.bat`.
+
+There's no Inno Setup, NSIS or WiX installer, because none of them is installed on the development computer.
+The PowerShell installer needs nothing beyond Windows 10 or 11.
+
+### Licences
+
+| Component | Licence |
+| --- | --- |
+| SD-Turbo | Stability AI Non-Commercial Research Community licence. Selling the game with it needs a Stability AI membership or another model. |
+| Llama 3.2 | Llama 3.2 Community licence. |
+| Forge | AGPL-3.0. |
+| Ollama | MIT. |

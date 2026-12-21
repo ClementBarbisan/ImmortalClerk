@@ -1,7 +1,6 @@
 {
-  "host": "0.0.0.0",
+  "host": "127.0.0.1",
   "port": 8790,
-  "key": "",
   "start_backends": true,
   "backend_startup_seconds": 600,
   "request_timeout_seconds": 1800,
@@ -23,5 +22,6 @@
     "model": "llama3.2:3b",
     "run_on_cpu": false,
     "keep_alive": "30m"
-  }
+  },
+  "keys": []
 }

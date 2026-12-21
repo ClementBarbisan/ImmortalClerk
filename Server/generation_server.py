@@ -10,8 +10,14 @@ reachable only from this machine, and offers game instances a small API over the
                      -> {"content": the model's answer}
 
 Each game instance sends an X-Client-Id header. Requests are queued per client and served in turns, so a game
-generating its start images doesn't hold the others back. If config "key" is set, every request must carry it
-in an X-ImmortalClerk-Key header.
+generating its start images doesn't hold the others back.
+
+Safe to put on the internet:
+- every request must carry one of the configured keys in an X-ImmortalClerk-Key header (a server listening
+  beyond this computer refuses to start without one); addresses that keep sending wrong keys are blocked;
+- with "tls" set, it speaks HTTPS only (the installer makes a self-signed certificate; games pin its SHA-256);
+- each key has a limit on queued jobs and on requests per minute, and the number of connections is capped;
+- Forge and Ollama stay reachable only from this computer.
 
 Only the Python standard library is used: Forge's bundled Python runs it (see start_server.bat).
 """
@@ -19,10 +25,12 @@ Only the Python standard library is used: Forge's bundled Python runs it (see st
 import base64
 import binascii
 import collections
+import hashlib
 import hmac
 import json
 import os
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -36,9 +44,21 @@ MAX_BODY = 16 * 1024 * 1024
 MAX_TEXT = 8000
 
 DEFAULT_CONFIG = {
-    "host": "0.0.0.0",
+    "host": "127.0.0.1",
     "port": 8790,
+    # One key per player or group: any of them is accepted.
+    "keys": [],
     "key": "",
+    # {"cert": "cert.pem", "key": "key.pem"}, paths relative to this file: HTTPS only.
+    "tls": None,
+    "limits": {
+        "max_connections": 64,
+        "queued_images_per_key": 96,
+        "queued_stories_per_key": 24,
+        "requests_per_minute_per_key": 240,
+        "failed_keys_before_block": 10,
+        "block_minutes": 15,
+    },
     "start_backends": True,
     "backend_startup_seconds": 600,
     "request_timeout_seconds": 1800,
@@ -89,7 +109,15 @@ def load_config():
         log("Settings from " + path)
     for section in ("forge", "ollama"):
         config[section]["folder"] = os.path.abspath(os.path.join(HERE, config[section]["folder"]))
+    config["all_keys"] = [k for k in list(config.get("keys") or []) + [config.get("key") or ""] if k]
+    if config.get("tls"):
+        for name in ("cert", "key"):
+            config["tls"][name] = os.path.abspath(os.path.join(HERE, config["tls"][name]))
     return config
+
+
+def is_loopback(host):
+    return host in ("127.0.0.1", "localhost", "::1")
 
 
 # ------------------------------------------------------------------ HTTP to the backends
@@ -120,8 +148,9 @@ class BackendError(Exception):
 # ------------------------------------------------------------------ Fair queue
 
 class Job:
-    def __init__(self, client, payload):
+    def __init__(self, client, payload, owner=None):
         self.client = client
+        self.owner = owner
         self.payload = payload
         self.queued = time.time()
         self.done = threading.Event()
@@ -162,6 +191,11 @@ class FairQueue:
         with self._lock:
             return sum(len(q) for q in self._queues.values())
 
+    def queued_for(self, owner):
+        """Jobs waiting that were sent with this key (any game instance)."""
+        with self._lock:
+            return sum(1 for q in self._queues.values() for job in q if job.owner == owner and not job.cancelled)
+
 
 class Worker:
     """Runs one backend's jobs one at a time (the GPU does one thing at a time anyway)."""
@@ -172,8 +206,10 @@ class Worker:
         self.queue = FairQueue()
         threading.Thread(target=self._run, name=name, daemon=True).start()
 
-    def submit(self, client, payload, timeout):
-        job = Job(client, payload)
+    def submit(self, client, payload, timeout, owner=None, max_queued=None):
+        if max_queued is not None and self.queue.queued_for(owner) >= max_queued:
+            raise BackendError(429, "Too many %s requests waiting for this key; try again later." % self.name)
+        job = Job(client, payload, owner)
         self.queue.put(job)
         if not job.done.wait(timeout):
             job.cancelled = True
@@ -366,9 +402,54 @@ class Ollama:
 
 # ------------------------------------------------------------------ Game API
 
+class Guard:
+    """Blocks addresses that keep sending wrong keys, and limits each key's requests per minute."""
+
+    def __init__(self, limits):
+        self.limits = limits
+        self.lock = threading.Lock()
+        self.failures = {}    # address -> [times]
+        self.blocked = {}     # address -> until
+        self.requests = {}    # key -> [times]
+
+    def is_blocked(self, address):
+        with self.lock:
+            until = self.blocked.get(address)
+            if until and until > time.time():
+                return True
+            self.blocked.pop(address, None)
+            return False
+
+    def failed(self, address):
+        now = time.time()
+        with self.lock:
+            if len(self.failures) > 10000:
+                # Many addresses probing: forget the ones that stopped.
+                self.failures = {a: ts for a, ts in self.failures.items() if now - ts[-1] < 600}
+            times = [t for t in self.failures.get(address, []) if now - t < 600] + [now]
+            self.failures[address] = times
+            if len(times) >= self.limits["failed_keys_before_block"]:
+                self.blocked[address] = now + 60 * self.limits["block_minutes"]
+                self.failures.pop(address, None)
+                log("Blocked %s for %d min after %d wrong keys." % (address, self.limits["block_minutes"], len(times)))
+
+    def allow(self, key):
+        now = time.time()
+        with self.lock:
+            times = [t for t in self.requests.get(key, []) if now - t < 60]
+            if len(times) >= self.limits["requests_per_minute_per_key"]:
+                self.requests[key] = times
+                return False
+            times.append(now)
+            self.requests[key] = times
+            return True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "ImmortalClerkGeneration/1"
     protocol_version = "HTTP/1.1"
+    # Seconds a connection may take to send its request (slow clients don't hold threads forever).
+    timeout = 60
 
     def log_message(self, format, *args):
         pass  # Jobs are logged by the backends.
@@ -382,14 +463,34 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def authorised(self):
-        key = self.server.config["key"]
-        if key and not hmac.compare_digest(self.headers.get("X-ImmortalClerk-Key", ""), key):
-            self.reply(401, {"error": "Wrong or missing X-ImmortalClerk-Key."})
+        """Checks the key (any of the configured ones); returns False after answering if it's refused."""
+        address = self.client_address[0]
+        guard = self.server.guard
+        if guard.is_blocked(address):
+            self.reply(403, {"error": "Too many wrong keys from this address; try again later."})
+            return False
+        keys = self.server.config["all_keys"]
+        sent = self.headers.get("X-ImmortalClerk-Key", "")
+        self.key_used = ""
+        if keys:
+            match = [k for k in keys if hmac.compare_digest(sent.encode("utf-8"), k.encode("utf-8"))]
+            if not match:
+                guard.failed(address)
+                self.reply(401, {"error": "Wrong or missing X-ImmortalClerk-Key."})
+                return False
+            self.key_used = match[0]
+        if not guard.allow(self.key_used or address):
+            self.reply(429, {"error": "Too many requests for this key; slow down."})
             return False
         return True
 
+    def owner(self):
+        """Who limits apply to: the key (shared by a player's game instances), else the address."""
+        return hashlib.sha256(self.key_used.encode("utf-8")).hexdigest()[:12] if self.key_used else self.client_address[0]
+
     def client(self):
-        client = (self.headers.get("X-Client-Id") or self.client_address[0])[:64]
+        # Turns are taken per game instance, within its key.
+        client = (self.owner() + "/" + (self.headers.get("X-Client-Id") or self.client_address[0]))[:80]
         with self.server.clients_lock:
             self.server.clients[client] = time.time()
         return client
@@ -428,14 +529,18 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
+            limits = self.server.config["limits"]
             if path == "/v1/image":
                 worker, payload = self.server.images, self.check_image(payload)
+                max_queued = limits["queued_images_per_key"]
             elif path == "/v1/chat":
                 worker, payload = self.server.stories, self.check_chat(payload)
+                max_queued = limits["queued_stories_per_key"]
             else:
                 self.reply(404, {"error": "Unknown path."})
                 return
-            result = worker.submit(self.client(), payload, self.server.config["request_timeout_seconds"])
+            result = worker.submit(self.client(), payload, self.server.config["request_timeout_seconds"],
+                                   self.owner(), max_queued)
             self.reply(200, result)
         except BackendError as e:
             self.reply(e.status, {"error": str(e)})
@@ -491,6 +596,7 @@ class Handler(BaseHTTPRequestHandler):
 
 class GenerationServer(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 64
 
     def __init__(self, config):
         self.config = config
@@ -500,7 +606,35 @@ class GenerationServer(ThreadingHTTPServer):
         self.stories = Worker("story writer", self.ollama)
         self.clients = {}
         self.clients_lock = threading.Lock()
+        self.guard = Guard(config["limits"])
+        self.connections = threading.BoundedSemaphore(int(config["limits"]["max_connections"]))
+        self.tls = None
+        if config.get("tls"):
+            self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            self.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+            self.tls.load_cert_chain(config["tls"]["cert"], config["tls"]["key"])
         super().__init__((config["host"], int(config["port"])), Handler)
+
+    def process_request(self, request, client_address):
+        # Past the connection cap, new connections are dropped instead of starting threads.
+        if not self.connections.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address):
+        try:
+            if self.tls is not None:
+                request.settimeout(Handler.timeout)
+                try:
+                    request = self.tls.wrap_socket(request, server_side=True)
+                except (ssl.SSLError, OSError):
+                    # Not TLS, or a scanner: drop it.
+                    self.shutdown_request(request)
+                    return
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
 
 
 def addresses():
@@ -511,18 +645,33 @@ def addresses():
         return []
 
 
+def fingerprint(cert_path):
+    with open(cert_path, encoding="ascii") as f:
+        der = ssl.PEM_cert_to_DER_cert(f.read())
+    return hashlib.sha256(der).hexdigest().upper()
+
+
 def main():
     config = load_config()
+    if not is_loopback(config["host"]) and not config["all_keys"]:
+        log("Refusing to listen on %s without a key: set \"keys\" in server_config.json "
+            "(or listen on 127.0.0.1 only)." % config["host"])
+        sys.exit(1)
     server = GenerationServer(config)
     if config["start_backends"]:
         server.forge.start()
         server.ollama.start()
     port = config["port"]
-    log("Generation server listening on %s:%d" % (config["host"], port))
+    scheme = "https" if server.tls else "http"
+    log("Generation server listening on %s://%s:%d" % (scheme, config["host"], port))
     if config["host"] in ("0.0.0.0", ""):
         for address in addresses():
-            log("  games on the network use  -server http://%s:%d" % (address, port))
-    log("  key required: " + ("yes" if config["key"] else "no (set \"key\" in server_config.json)"))
+            log("  on this network: -server %s://%s:%d" % (scheme, address, port))
+        log("  from the internet: -server %s://<this network's public address>:%d (forward the port on the router)"
+            % (scheme, port))
+    log("  keys: %d" % len(config["all_keys"]) + ("" if config["all_keys"] else " (only this computer can connect)"))
+    if server.tls:
+        log("  certificate SHA-256 (games use -server-cert): " + fingerprint(config["tls"]["cert"]))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

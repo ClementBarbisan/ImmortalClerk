@@ -1,0 +1,56 @@
+ImmortalClerk generation server - installer
+===========================================
+
+The generation server makes the game's pictures (with Forge, SD-Turbo) and stories (with Ollama,
+Llama 3.2 3B) for every player, over the internet. It runs on one Windows computer with an NVIDIA GPU
+(6 GB of video memory or more) and about 25 GB of free disk space.
+
+Install
+-------
+1. Unzip this folder anywhere on the server computer.
+2. Double-click Install.bat and accept the administrator prompt.
+   It downloads Forge, Ollama and their models (about 8 GB; resumes if interrupted), makes the keys
+   and the HTTPS certificate, opens the port in Windows Firewall and starts the server.
+   Options (add them after Install.bat in a command prompt):
+     -Players 4                    make 4 access keys (one per player or group); default 1
+     -PublicHost name.example.org  the address players use from the internet
+     -Port 8790                    the port; default 8790
+     -InstallDir D:\ClerkServer    where to install; default C:\ImmortalClerkServer
+     -AtStartup                    start with Windows even when nobody is logged on
+                                   (default: when you log on)
+     -Source <folder>              copy forge and ollama from a folder instead of downloading
+3. Open C:\ImmortalClerkServer\connection.txt: it has each player's key and the exact line to start
+   the game with, or the generationServer.json file they can save next to ImmortalClerk.exe
+   instead. Send each player only their own key. Full documentation: Docs/GenerationServer.md in
+   the game's repository (also in this folder as GenerationServer.md).
+
+Reach it from the internet
+--------------------------
+- On your router, forward TCP port 8790 to this computer, and give the computer a fixed address on
+  your network (a DHCP reservation).
+- Players use your public address. If it changes, use a free dynamic DNS name and run Install.bat
+  again with -PublicHost <name> (keys and certificate are kept).
+
+Security
+--------
+- Every request needs a key; an address that sends 10 wrong keys is blocked for 15 minutes.
+- Traffic is HTTPS. The certificate is self-signed: the game trusts it because it is given the
+  certificate's fingerprint (-server-cert), so nobody can impersonate the server.
+- Each key may queue 96 pictures and 24 stories and send 240 requests a minute; at most 64
+  connections at once. Change "limits" in Server\server_config.json.
+- Forge and Ollama listen only on this computer; only the generation server is reachable.
+- Keep connection.txt and server_config.json private: anyone with a key can use your GPU.
+
+Manage
+------
+- Add a player:     powershell -ExecutionPolicy Bypass -File Server\New-PlayerKey.ps1 -PublicHost <name>
+                    then restart the server.
+- Remove a player:  delete their key from "keys" in Server\server_config.json, restart the server.
+- Restart:          Task Scheduler > "ImmortalClerk Generation Server" > End, then Run
+                    (or restart the computer).
+- Logs:             Server\logs\server.log
+- Update:           run the new installer's Install.bat (keys, certificate and settings are kept).
+- Uninstall:        Uninstall.bat (add -DeleteFiles to delete everything).
+
+Licences: SD-Turbo is under the Stability AI Non-Commercial Research Community licence;
+Llama 3.2 under the Llama 3.2 Community licence; Forge (AGPL-3.0) and Ollama (MIT) under theirs.

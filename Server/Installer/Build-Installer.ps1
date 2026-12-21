@@ -1,0 +1,45 @@
+<#
+.SYNOPSIS
+    Builds the generation server's installer package in Builds\ServerInstaller.
+
+.DESCRIPTION
+    By default: a small package (ImmortalClerkServer-Installer.zip, a few KB) that downloads Forge, Ollama and
+    their models on the server computer.
+    With -WithComponents: also copies this project's forge and ollama folders (about 26 GB) next to the
+    installer, for a computer without a fast connection; copy the whole folder there and run Install.bat.
+#>
+param([switch]$WithComponents)
+$ErrorActionPreference = "Stop"
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$server = Split-Path -Parent $here
+$project = Split-Path -Parent $server
+$out = Join-Path $project "Builds\ServerInstaller"
+$package = Join-Path $out "ImmortalClerkServer-Installer"
+
+if (Test-Path $package) { Remove-Item -Recurse -Force $package }
+New-Item -ItemType Directory -Force -Path $package | Out-Null
+foreach ($file in @("Install.bat", "Install-Server.ps1", "Uninstall.bat", "Uninstall-Server.ps1", "New-PlayerKey.ps1", "README.txt")) {
+    Copy-Item (Join-Path $here $file) $package
+}
+foreach ($file in @("generation_server.py", "start_server.bat")) {
+    Copy-Item (Join-Path $server $file) $package
+}
+Copy-Item (Join-Path $project "Docs\GenerationServer.md") $package
+
+$zip = Join-Path $out "ImmortalClerkServer-Installer.zip"
+if (Test-Path $zip) { Remove-Item -Force $zip }
+Compress-Archive -Path (Join-Path $package "*") -DestinationPath $zip
+Write-Host "Installer: $zip"
+
+if ($WithComponents) {
+    foreach ($name in @("forge", "ollama")) {
+        $from = Join-Path $project $name
+        if (-not (Test-Path $from)) { throw "No $from to include." }
+        Write-Host "Copying $name (large)..."
+        # Forge's outputs, caches and temporary files aren't needed on the server.
+        & robocopy.exe $from (Join-Path $package $name) /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 `
+            /XD outputs tmp __pycache__ log | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw "Copy of $name failed ($LASTEXITCODE)." }
+    }
+    Write-Host "Offline package: $package (copy it to the server computer and run Install.bat)"
+}
