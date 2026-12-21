@@ -39,6 +39,8 @@ public class Word : MonoBehaviour
         rect.pivot = new Vector2(0.5f, 1f);
         rect.anchoredPosition = new Vector2(0f, -4f);
         rect.sizeDelta = new Vector2(Mathf.Max(cardRect.rect.width, 90f) + 20f, 26f);
+        // Some prefabs' labels carry large inner margins that draw the text far below its box.
+        label.margin = Vector4.zero;
         label.alignment = TextAlignmentOptions.Top;
         label.textWrappingMode = TextWrappingModes.NoWrap;
         label.enableAutoSizing = true;

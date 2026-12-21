@@ -18,7 +18,7 @@ public class Notifications : MonoBehaviour
     public Color textColor = Color.white;
     public float fontSize = 22f;
     [Tooltip("Space between a message's text and the edge of its box (horizontal, vertical).")]
-    public Vector2 padding = new Vector2(14f, 8f);
+    public Vector2 padding = new Vector2(16f, 12f);
     [Tooltip("Space between two messages.")]
     public float spacing = 6f;
     private List<GameObject> _texts;
@@ -31,7 +31,8 @@ public class Notifications : MonoBehaviour
         go.tag = "Notifications";
         TextMeshProUGUI text = go.GetComponentInChildren<TextMeshProUGUI>();
         text.text = currentText;
-        text.alignment = TextAlignmentOptions.BottomLeft;
+        // Centred in its box, clear of the gold edge (the font reaches above its measured lines).
+        text.alignment = TextAlignmentOptions.MidlineLeft;
         text.textWrappingMode = TextWrappingModes.Normal;
         text.raycastTarget = false;
         // The text fills its box, inside the padding; the box is sized to the text below.
