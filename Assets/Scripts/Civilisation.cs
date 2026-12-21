@@ -729,6 +729,7 @@ public class Civilisation : MonoBehaviour
             PaintLearnedWord(newWord, data.TechnologyTree[techIndex].name, sentence);
         WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
             valuesBefore, newWord);
+        UpdateValueEvents();
 
         if (_trustIndice.value < 2f)
         {
@@ -791,6 +792,67 @@ public class Civilisation : MonoBehaviour
             }
         }
         return sentence;
+    }
+
+    /// <summary>The event that forbids this word now (Dogma, Age of Reason...), or null if it may be used.</summary>
+    public ValueEvents.ValueEvent ForbiddenBy(JsonParser.Word word)
+    {
+        if (data.activeEvents == null || word == null)
+            return null;
+        foreach (string id in data.activeEvents)
+        {
+            ValueEvents.ValueEvent e = ValueEvents.Find(id);
+            if (e != null && e.Forbids(word))
+                return e;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Starts the events whose value climbed past their level, and ends those whose value fell back under
+    /// theirs; each start and end is announced and written in the journal.
+    /// </summary>
+    private void UpdateValueEvents()
+    {
+        if (data.activeEvents == null)
+            data.activeEvents = new List<string>();
+        foreach (ValueEvents.ValueEvent e in ValueEvents.All)
+        {
+            float value = _currentValues[e.GaugeIndex];
+            bool active = data.activeEvents.Contains(e.id);
+            if (!active && value >= e.startAbove)
+            {
+                data.activeEvents.Add(e.id);
+                Notifications.Instance.AddText(DisplayName + " : " + e.title + "! " + ForbiddenSummary(e));
+                _journal.Add("event", e.title, e.startText);
+                Debug.Log("[Events] " + DisplayName + " enters " + e.title + " (" + e.gauge + " " + value.ToString("0") + ").");
+            }
+            else if (active && value < e.endBelow)
+            {
+                data.activeEvents.Remove(e.id);
+                Notifications.Instance.AddText(DisplayName + " : the " + e.title + " is over.");
+                _journal.Add("event", "End of the " + e.title, e.endText);
+                Debug.Log("[Events] " + DisplayName + " leaves " + e.title + " (" + e.gauge + " " + value.ToString("0") + ").");
+            }
+        }
+    }
+
+    /// <summary>"The words of science are forbidden (measure, doubt...)", with words this civilisation knows.</summary>
+    private string ForbiddenSummary(ValueEvents.ValueEvent e)
+    {
+        List<string> known = new List<string>();
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
+        {
+            foreach (List<JsonParser.Word> list in new[] { tech.words.subjects, tech.words.verbs, tech.words.objects })
+                foreach (JsonParser.Word word in list)
+                    if (word.useable && e.Forbids(word) && !known.Contains(word.name))
+                        known.Add(word.name);
+        }
+        string summary = "The words of " + e.forbidsGauge + " are forbidden";
+        if (known.Count > 0)
+            summary += " (" + string.Join(", ", known.GetRange(0, Mathf.Min(3, known.Count))) +
+                       (known.Count > 3 ? "..." : "") + ")";
+        return summary + ".";
     }
 
     /// <summary>The words this civilisation knows (each civilisation has its own vocabulary).</summary>

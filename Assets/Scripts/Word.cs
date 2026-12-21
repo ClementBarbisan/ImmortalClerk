@@ -46,6 +46,33 @@ public class Word : MonoBehaviour
         label.fontSizeMax = 18f;
     }
 
+    /// <summary>
+    /// Greys out a word an event forbids, so it can't be chosen, and writes the event's name under it
+    /// (shown even outside debug mode: it says why the word can't be used).
+    /// </summary>
+    public static void MarkForbidden(GameObject card, string eventTitle)
+    {
+        Fade(card);
+        foreach (Button button in card.GetComponentsInChildren<Button>(true))
+            button.interactable = false;
+        TMP_Text label = card.GetComponentInChildren<TMP_Text>(true);
+        if (label != null && label.transform != card.transform)
+        {
+            PlaceCaption(card);
+            label.richText = true;
+            label.text = "<color=#7A2633><i>" + eventTitle + "</i></color>";
+        }
+    }
+
+    /// <summary>Makes a card pale.</summary>
+    public static void Fade(GameObject card)
+    {
+        CanvasGroup group = card.GetComponent<CanvasGroup>();
+        if (group == null)
+            group = card.AddComponent<CanvasGroup>();
+        group.alpha = 0.45f;
+    }
+
     /// <summary>Opens the rows of square picture grids under root, so each name fits under its picture.</summary>
     public static void MakeRoomForCaptions(Transform root)
     {

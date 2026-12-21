@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -9,10 +11,15 @@ using UnityEngine.Networking;
 /// instance, on this computer or another one, sends its requests there over the network.
 ///
 /// The address is taken from, first found wins:
-///   the command line:      ImmortalClerk.exe -server http://192.168.1.20:8790 -server-key secret
-///   environment variables: IMMORTALCLERK_SERVER, IMMORTALCLERK_SERVER_KEY
-///   Resources/generationServer.json: {"url": "...", "key": "..."}
+///   the command line:      ImmortalClerk.exe -server https://example.org:8790 -server-key secret -server-cert AB12...
+///   environment variables: IMMORTALCLERK_SERVER, IMMORTALCLERK_SERVER_KEY, IMMORTALCLERK_SERVER_CERT
+///   generationServer.json next to the game's executable: {"url": "...", "key": "...", "cert": "..."}
+///   Resources/generationServer.json (built into the game)
 ///   http://127.0.0.1:8790 (a server on this computer).
+///
+/// A server on the internet speaks HTTPS with its own self-signed certificate: "cert" is that certificate's
+/// SHA-256 (the server prints it, and the installer saves it in connection.txt). Only a server holding exactly
+/// that certificate is trusted. Without "cert", an https server needs a certificate from a public authority.
 /// </summary>
 public static class GenerationServer
 {
@@ -21,6 +28,7 @@ public static class GenerationServer
     private static bool _loaded;
     private static string _url;
     private static string _key;
+    private static string _cert;
 
     /// <summary>Identifies this game instance, so the server serves the instances in turns.</summary>
     public static readonly string ClientId = Environment.MachineName + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
@@ -30,6 +38,7 @@ public static class GenerationServer
     {
         public string url;
         public string key;
+        public string cert;
     }
 
     public static string Url
@@ -50,6 +59,17 @@ public static class GenerationServer
             return _key;
         }
         set => _key = value ?? "";
+    }
+
+    /// <summary>The SHA-256 of the server's certificate (64 hex digits), or empty to trust public authorities.</summary>
+    public static string CertificateFingerprint
+    {
+        get
+        {
+            Load();
+            return _cert;
+        }
+        set => _cert = (value ?? "").Replace(":", "").Replace(" ", "").Trim().ToUpperInvariant();
     }
 
     /// <summary>True if the server runs on this computer (then the Editor can start it on Play).</summary>
@@ -74,24 +94,27 @@ public static class GenerationServer
         if (_loaded)
             return;
         _loaded = true;
-        string url = null, key = null;
+        string url = null, key = null, cert = null;
 
         TextAsset file = Resources.Load<TextAsset>("generationServer");
         if (file != null)
+            ReadSettings(file.text, "Resources/generationServer.json", ref url, ref key, ref cert);
+        // A player's own settings, next to the executable (in the Editor: next to the Assets folder).
+        string local = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "generationServer.json");
+        if (File.Exists(local))
         {
             try
             {
-                Settings settings = JsonUtility.FromJson<Settings>(file.text);
-                url = settings.url;
-                key = settings.key;
+                ReadSettings(File.ReadAllText(local), local, ref url, ref key, ref cert);
             }
-            catch (Exception e)
+            catch (IOException e)
             {
-                Debug.LogWarning("[GenerationServer] Couldn't read Resources/generationServer.json: " + e.Message);
+                Debug.LogWarning("[GenerationServer] Couldn't read " + local + ": " + e.Message);
             }
         }
         url = Environment.GetEnvironmentVariable("IMMORTALCLERK_SERVER") ?? url;
         key = Environment.GetEnvironmentVariable("IMMORTALCLERK_SERVER_KEY") ?? key;
+        cert = Environment.GetEnvironmentVariable("IMMORTALCLERK_SERVER_CERT") ?? cert;
         string[] args = Environment.GetCommandLineArgs();
         for (int i = 0; i < args.Length - 1; i++)
         {
@@ -99,12 +122,41 @@ public static class GenerationServer
                 url = args[i + 1];
             else if (args[i] == "-server-key")
                 key = args[i + 1];
+            else if (args[i] == "-server-cert")
+                cert = args[i + 1];
         }
 
         Url = url;
         Key = key;
+        CertificateFingerprint = cert;
+        if (!string.IsNullOrEmpty(_cert) && _cert.Length != 64)
+            Debug.LogWarning("[GenerationServer] The server certificate should be 64 hex digits (its SHA-256).");
+        if (!IsLocal && _url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            Debug.LogWarning("[GenerationServer] " + _url + " isn't HTTPS: the key and the pictures cross the network " +
+                             "in clear. Use https:// with the server's certificate.");
         Debug.Log("[GenerationServer] Images and stories come from " + _url +
                   (string.IsNullOrEmpty(_key) ? "" : " (with a key)") + ", as " + ClientId + ".");
+    }
+
+    /// <summary>Takes the values a settings file gives (an empty or missing one keeps the earlier value).</summary>
+    private static void ReadSettings(string json, string where, ref string url, ref string key, ref string cert)
+    {
+        try
+        {
+            Settings settings = JsonUtility.FromJson<Settings>(json);
+            if (settings == null)
+                return;
+            if (!string.IsNullOrEmpty(settings.url))
+                url = settings.url;
+            if (!string.IsNullOrEmpty(settings.key))
+                key = settings.key;
+            if (!string.IsNullOrEmpty(settings.cert))
+                cert = settings.cert;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[GenerationServer] Couldn't read " + where + ": " + e.Message);
+        }
     }
 
     /// <summary>A POST of JSON to the server, with this instance's id and the key.</summary>
@@ -129,6 +181,11 @@ public static class GenerationServer
 
     private static void AddHeaders(UnityWebRequest request)
     {
+        if (!string.IsNullOrEmpty(CertificateFingerprint))
+        {
+            request.certificateHandler = new PinnedCertificate(CertificateFingerprint);
+            request.disposeCertificateHandlerOnDispose = true;
+        }
         request.SetRequestHeader("X-Client-Id", ClientId);
         if (!string.IsNullOrEmpty(Key))
             request.SetRequestHeader("X-ImmortalClerk-Key", Key);
@@ -152,6 +209,32 @@ public static class GenerationServer
             }
         }
         return request.error ?? "HTTP " + request.responseCode;
+    }
+
+    /// <summary>Trusts only the server whose certificate has this SHA-256 (its self-signed one).</summary>
+    private class PinnedCertificate : CertificateHandler
+    {
+        private readonly string _fingerprint;
+
+        public PinnedCertificate(string fingerprint)
+        {
+            _fingerprint = fingerprint;
+        }
+
+        protected override bool ValidateCertificate(byte[] certificateData)
+        {
+            if (certificateData == null)
+                return false;
+            using (SHA256 sha = SHA256.Create())
+            {
+                string hash = BitConverter.ToString(sha.ComputeHash(certificateData)).Replace("-", "");
+                if (hash == _fingerprint)
+                    return true;
+                Debug.LogError("[GenerationServer] The server's certificate isn't the expected one (" + hash +
+                               "): not sending anything to it.");
+                return false;
+            }
+        }
     }
 
     [Serializable]

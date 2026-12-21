@@ -53,6 +53,9 @@ public class Verbs : MonoBehaviour
                         go.GetComponentInChildren<TextMeshProUGUI>().text = _civ.data.TechnologyTree[i].name;
                     else
                         go.GetComponentInChildren<TextMeshProUGUI>().text = "";
+                    // Faded when an event forbids all its words (still opens, to show why).
+                    if (_civ.data.TechnologyTree[i].words.verbs.TrueForAll(x => !x.useable || _civ.ForbiddenBy(x) != null))
+                        Word.Fade(go);
                     Sprite techSprite = _civ.GetTechSprite(_civ.data.TechnologyTree[i].name);
                     if (techSprite != null)
                         go.GetComponentInChildren<Image>().sprite = techSprite;
@@ -90,11 +93,17 @@ public class Verbs : MonoBehaviour
             if (wordSprite != null)
                 go.GetComponentInChildren<Image>().sprite = wordSprite;
             go.transform.SetParent(_panel.transform);
+            // A word forbidden by an event (Dogma, Age of Reason...) is shown, greyed, with the event's name.
+            ValueEvents.ValueEvent forbiddenBy = _civ.ForbiddenBy(_civ.data.TechnologyTree[tech].words.verbs[i]);
+            if (forbiddenBy != null)
+                Word.MarkForbidden(go, forbiddenBy.title);
         }
     }
 
     void ChooseVerb(int index, int tech)
     {
+        if (_civ.ForbiddenBy(_civ.data.TechnologyTree[tech].words.verbs[index]) != null)
+            return;
         if (_positionVerbs.GetComponentInChildren<Word>() != null)
         {
             GameObject word = _positionVerbs.GetComponentInChildren<Word>().gameObject;

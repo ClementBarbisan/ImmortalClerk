@@ -66,3 +66,6 @@ Immortal/
 
 # Local story model server (Ollama), installed next to the project
 /ollama/
+
+# A player's own generation server settings (holds their key).
+/generationServer.json

@@ -1,0 +1,48 @@
+{
+  "events": [
+    {
+      "id": "dogma",
+      "title": "Dogma",
+      "gauge": "religion",
+      "startAbove": 75,
+      "endBelow": 65,
+      "forbidsGauge": "science",
+      "forbidsAtLeast": 4,
+      "startText": "The priests have the last word now. Whoever measures, calculates or doubts is silenced: the words of science are forbidden.",
+      "endText": "The temples' grip loosens, and the words of science may be spoken again."
+    },
+    {
+      "id": "reason",
+      "title": "Age of Reason",
+      "gauge": "science",
+      "startAbove": 75,
+      "endBelow": 65,
+      "forbidsGauge": "religion",
+      "forbidsAtLeast": 4,
+      "startText": "Scholars mock the old beliefs. Gods, offerings and temples are laughed out of the squares: the words of religion are forbidden.",
+      "endText": "The fervour for reason cools, and the old words of faith return."
+    },
+    {
+      "id": "martial",
+      "title": "Martial Law",
+      "gauge": "conquest",
+      "startAbove": 75,
+      "endBelow": 65,
+      "forbidsGauge": "social",
+      "forbidsAtLeast": 4,
+      "startText": "The generals rule. Gatherings are broken up and sharing is suspect: the words of community are forbidden.",
+      "endText": "The soldiers return to their barracks, and people gather freely again."
+    },
+    {
+      "id": "pacifism",
+      "title": "Pacifism",
+      "gauge": "social",
+      "startAbove": 75,
+      "endBelow": 65,
+      "forbidsGauge": "conquest",
+      "forbidsAtLeast": 4,
+      "startText": "The people refuse violence. Weapons are buried and war is shameful: the words of conquest are forbidden.",
+      "endText": "The people's horror of violence fades, and the words of conquest are heard again."
+    }
+  ]
+}

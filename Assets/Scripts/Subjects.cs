@@ -52,6 +52,9 @@ public class Subjects : MonoBehaviour
                         go.GetComponentInChildren<TextMeshProUGUI>().text = _civ.data.TechnologyTree[i].name;
                     else
                         go.GetComponentInChildren<TextMeshProUGUI>().text = "";
+                    // Faded when an event forbids all its words (still opens, to show why).
+                    if (_civ.data.TechnologyTree[i].words.subjects.TrueForAll(x => !x.useable || _civ.ForbiddenBy(x) != null))
+                        Word.Fade(go);
                     Sprite techSprite = _civ.GetTechSprite(_civ.data.TechnologyTree[i].name);
                     if (techSprite != null)
                         go.GetComponentInChildren<Image>().sprite = techSprite;
@@ -88,11 +91,17 @@ public class Subjects : MonoBehaviour
             if (wordSprite != null)
                 go.GetComponentInChildren<Image>().sprite = wordSprite;
             go.transform.SetParent(_panel.transform);
+            // A word forbidden by an event (Dogma, Age of Reason...) is shown, greyed, with the event's name.
+            ValueEvents.ValueEvent forbiddenBy = _civ.ForbiddenBy(_civ.data.TechnologyTree[tech].words.subjects[i]);
+            if (forbiddenBy != null)
+                Word.MarkForbidden(go, forbiddenBy.title);
         }
     }
 
     void ChooseSubject(int index, int tech)
     {
+        if (_civ.ForbiddenBy(_civ.data.TechnologyTree[tech].words.subjects[index]) != null)
+            return;
         if (_positionSubject.GetComponentInChildren<Word>() != null)
         {
             GameObject word = _positionSubject.GetComponentInChildren<Word>().gameObject;

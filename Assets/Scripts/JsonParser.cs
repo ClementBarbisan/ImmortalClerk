@@ -34,6 +34,8 @@ public class JsonParser : MonoBehaviour
         public List<JournalEntry> journal;
         /// <summary>The civilisation's name, invented when it's founded (its object is only numbered).</summary>
         public string civName;
+        /// <summary>The value events going on (ValueEvents ids), each forbidding some words.</summary>
+        public List<string> activeEvents;
     };
 
     /// <summary>One entry of a civilisation's journal.</summary>
