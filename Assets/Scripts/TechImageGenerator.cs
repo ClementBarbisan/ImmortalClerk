@@ -62,6 +62,9 @@ public class TechImageGenerator
     public string sharedImageTag = "sd_turbo.safetensors";
     [Tooltip("Tech images show at about 120 px in game. SD-Turbo is trained at 512.")]
     public int imageSize = 512;
+    [Tooltip("Size of the blend of older images sent with a request; the server enlarges it. Smaller is quicker to send " +
+             "over a slow connection, and most of it is painted over anyway.")]
+    [Range(128, 512)] public int blendSize = 256;
     [Tooltip("How far a new image may move away from the blended sentence images (0 = copy, 1 = ignore them). " +
              "0.6 keeps their layout and colours; with SD-Turbo's 4 steps, 0.75 and up all give the same image, " +
              "where they barely show.")]
@@ -473,16 +476,17 @@ public class TechImageGenerator
             Warn("The generation server returned no image for " + label + ".");
             yield break;
         }
-        byte[] png = Convert.FromBase64String(response.image);
+        // A JPEG, or a PNG from an older server: both load, whatever the file is called.
+        byte[] picture = Convert.FromBase64String(response.image);
         Texture2D texture = new Texture2D(2, 2);
-        if (!texture.LoadImage(png))
+        if (!texture.LoadImage(picture))
         {
             Warn("Couldn't read the image the server made for " + label + ".");
             Object.Destroy(texture);
             yield break;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
-        File.WriteAllBytes(outputPath, png);
+        File.WriteAllBytes(outputPath, picture);
         string timing = "[TechImageGenerator] " + label + ": " +
                         seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s (made in " +
                         response.seconds.ToString("0.0", CultureInfo.InvariantCulture) + " s, queued " +
@@ -563,13 +567,13 @@ public class TechImageGenerator
 
     // ---------------------------------------------------------------- Images
 
-    /// <summary>Averages the parent images (drawn over white) into one PNG, base64 encoded.</summary>
+    /// <summary>Averages the parent images (drawn over white) into one JPEG (light to send), base64 encoded.</summary>
     private string BlendToBase64(List<Sprite> parents, Color tint)
     {
-        Color[] sum = new Color[imageSize * imageSize];
+        Color[] sum = new Color[blendSize * blendSize];
         foreach (Sprite parent in parents)
         {
-            Texture2D copy = ReadableCopy(parent, imageSize);
+            Texture2D copy = ReadableCopy(parent, blendSize);
             Color[] pixels = copy.GetPixels();
             for (int i = 0; i < sum.Length; i++)
             {
@@ -590,10 +594,10 @@ public class TechImageGenerator
             sum[i].a = 1f;
         }
 
-        Texture2D blend = new Texture2D(imageSize, imageSize, TextureFormat.RGBA32, false);
+        Texture2D blend = new Texture2D(blendSize, blendSize, TextureFormat.RGB24, false);
         blend.SetPixels(sum);
         blend.Apply();
-        string base64 = Convert.ToBase64String(blend.EncodeToPNG());
+        string base64 = Convert.ToBase64String(blend.EncodeToJPG(80));
         Object.Destroy(blend);
         return base64;
     }

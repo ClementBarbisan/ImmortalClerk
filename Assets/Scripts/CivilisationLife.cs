@@ -683,7 +683,7 @@ public partial class Civilisation
         Sfx.Play(Sfx.Kind.Chime);
     }
 
-    // ---------------------------------------------------------------- Scores and summaries
+    // ---------------------------------------------------------------- Summaries
 
     /// <summary>How many technologies they discovered beyond the starting ones.</summary>
     public int DiscoveryCount()
@@ -722,17 +722,6 @@ public partial class Civilisation
                 if (data.journal[i].kind == "discovery" && !string.IsNullOrEmpty(data.journal[i].tech))
                     return TechImageFile(data.journal[i].tech);
         return null;
-    }
-
-    /// <summary>What became of them, for the score screen: conquered, converted, or null.</summary>
-    public string Fate()
-    {
-        if (!string.IsNullOrEmpty(data.conqueredBy))
-            return "conquered by " + PeopleName(data.conqueredBy) + " in year " + data.fallenYear;
-        if (done)
-            return "fell in year " + data.fallenYear;
-        Civilisation leader = FaithLeader;
-        return leader != null ? "follows the faith of " + leader.DisplayName : null;
     }
 
     /// <summary>The picture of their latest discovery (for an age's chapter card), or null.</summary>

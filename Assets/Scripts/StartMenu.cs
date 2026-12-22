@@ -13,6 +13,7 @@ public class StartMenu : MonoBehaviour
         Transform canvas = UiKit.RootCanvas();
         if (canvas == null)
             return;
+        AddLogo(canvas);
         Button deeds = UiKit.MakeButton(canvas, "Achievements", 18f, Achievements.Open);
         RectTransform deedsRect = (RectTransform)deeds.transform;
         deedsRect.anchorMin = deedsRect.anchorMax = deedsRect.pivot = new Vector2(1f, 0f);
@@ -32,7 +33,8 @@ public class StartMenu : MonoBehaviour
             Button resume = UiKit.MakeButton(canvas, "Continue - year " + saved.year, 28f, ContinueGame);
             RectTransform resumeRect = (RectTransform)resume.transform;
             resumeRect.anchorMin = resumeRect.anchorMax = resumeRect.pivot = new Vector2(0.5f, 0.5f);
-            resumeRect.sizeDelta = new Vector2(340f, 64f);
+            resumeRect.sizeDelta = new Vector2(340f, 60f);
+            resumeRect.anchoredPosition = new Vector2(0f, -120f);
         }
 
         // Always there, but pale when there is nothing to erase: no saved game and no achievement.
@@ -41,7 +43,7 @@ public class StartMenu : MonoBehaviour
         RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = new Vector2(0.5f, 0.5f);
         resetRect.sizeDelta = new Vector2(170f, 44f);
-        resetRect.anchoredPosition = new Vector2(0f, saved != null ? -68f : 0f);
+        resetRect.anchoredPosition = new Vector2(0f, saved != null ? -186f : -116f);
 
         GameObject field = TMP_DefaultControls.CreateInputField(new TMP_DefaultControls.Resources());
         field.name = "Seed";
@@ -66,6 +68,25 @@ public class StartMenu : MonoBehaviour
         int savedSeed = PlayerPrefs.GetInt("seed", 0);
         if (savedSeed != 0)
             _seed.text = savedSeed.ToString();
+    }
+
+    /// <summary>The game's logo, above the Start button (Resources/Logo).</summary>
+    private static void AddLogo(Transform canvas)
+    {
+        Sprite logo = Resources.Load<Sprite>("Logo");
+        if (logo == null)
+            return;
+        // Named so that the theme leaves it as it is.
+        GameObject go = new GameObject("Art Nouveau logo", typeof(RectTransform), typeof(Image));
+        RectTransform rect = (RectTransform)go.transform;
+        rect.SetParent(canvas, false);
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 1f);
+        rect.sizeDelta = new Vector2(420f, 310f);
+        rect.anchoredPosition = new Vector2(0f, -36f);
+        Image image = go.GetComponent<Image>();
+        image.sprite = logo;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
     }
 
     /// <summary>Goes on with the saved game.</summary>

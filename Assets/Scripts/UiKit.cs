@@ -10,7 +10,7 @@ public static class UiKit
 {
     public class Window
     {
-        public GameObject root;
+        public GameObject root, close;
         public TextMeshProUGUI title;
         public RectTransform content;
     }
@@ -62,6 +62,7 @@ public static class UiKit
             new Vector2(-140f, -30f));
 
         Button close = MakeButton(rect, "X", 20f, () => root.SetActive(false));
+        window.close = close.gameObject;
         RectTransform closeRect = (RectTransform)close.transform;
         closeRect.anchorMin = closeRect.anchorMax = new Vector2(1f, 1f);
         closeRect.sizeDelta = new Vector2(38f, 38f);

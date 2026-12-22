@@ -188,7 +188,24 @@ public static class GenerationServer
         }
         request.SetRequestHeader("X-Client-Id", ClientId);
         if (!string.IsNullOrEmpty(Key))
-            request.SetRequestHeader("X-ImmortalClerk-Key", Key);
+            request.SetRequestHeader("X-ImmortalClerk-Key", KeyForHeader(Key));
+    }
+
+    /// <summary>
+    /// Unity refuses headers with some characters, like brackets. A key with anything but letters, digits,
+    /// "-", "_" and "." is sent as hexadecimal, which the server turns back.
+    /// </summary>
+    private static string KeyForHeader(string key)
+    {
+        bool plain = true;
+        foreach (char c in key)
+            plain &= c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.';
+        if (plain)
+            return key;
+        StringBuilder hex = new StringBuilder("utf8-hex-");
+        foreach (byte b in Encoding.UTF8.GetBytes(key))
+            hex.Append(b.ToString("x2"));
+        return hex.ToString();
     }
 
     /// <summary>The error the server explained in its reply ({"error": ...}), else Unity's.</summary>
