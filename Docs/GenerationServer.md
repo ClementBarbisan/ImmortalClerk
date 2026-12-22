@@ -34,7 +34,7 @@ This page has four parts:
 
 ### Install
 
-1. Get the installer: `Builds/ServerInstaller/ImmortalClerkServer-Installer.zip`. To make it yourself, see
+1. Get the installer: `Server/Installer/Output/ImmortalClerkServer-Installer.zip`. To make it yourself, see
    [Building the installer](#building-the-installer).
 2. Unzip it on the server computer and double-click **`Install.bat`**. Accept the administrator prompt.
 3. Wait. The first time, it downloads Forge, Ollama and their models (about 8 GB). An interrupted download
@@ -380,7 +380,7 @@ At startup the server prints its addresses, how many keys it has and the certifi
 powershell -ExecutionPolicy Bypass -File Server\Installer\Build-Installer.ps1
 ```
 
-This makes `Builds/ServerInstaller/ImmortalClerkServer-Installer.zip`, a few dozen KB. It holds the
+This makes `Server/Installer/Output/ImmortalClerkServer-Installer.zip`, a few dozen KB. It holds the
 installer scripts, the server, `README.txt` and this page, and downloads everything else on the server
 computer:
 

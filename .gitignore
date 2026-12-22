@@ -69,3 +69,6 @@ Immortal/
 
 # A player's own generation server settings (holds their key).
 /generationServer.json
+
+# The generation server's installer package (Build-Installer.ps1)
+/Server/Installer/Output/

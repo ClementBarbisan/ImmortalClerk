@@ -59,8 +59,8 @@ public static class RulesWindow
             "<b>Unheard</b>: for 15 years, no people trusts you enough to listen.\n" +
             "<b>Ashes</b>: more than half of the peoples are at war for about 100 years." },
         { "Saving",
-            "The game saves itself every few seconds: the start menu's Continue takes it up again, and Reset erases it. Start begins a new game, " +
-            "which replaces the saved one. Achievements are kept from one game to the next." },
+            "The game saves itself every few seconds. Menu goes back to the start menu, where Continue takes it up again. Start begins a new game, " +
+            "which replaces the saved one. Achievements are kept from one game to the next. Reset erases both the saved game and the achievements." },
     };
 
     private static UiKit.Window _window;

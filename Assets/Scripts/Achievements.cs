@@ -5,7 +5,7 @@ using UnityEngine;
 
 /// <summary>
 /// Feats the player accomplishes, each unlocking a feature for good: they are kept in their own file, from
-/// one game to the next (a finished game wipes its saves and the PlayerPrefs, not this).
+/// one game to the next (a finished game wipes its saves and the PlayerPrefs, not this; the start menu's Reset does).
 /// </summary>
 public static class Achievements
 {
@@ -90,6 +90,25 @@ public static class Achievements
             }
             return _save ??= new Save();
         }
+    }
+
+    /// <summary>True once an achievement is earned or under way: there is something to erase.</summary>
+    public static bool Any => Data.unlocked.Count > 0 || Data.counted.Count > 0;
+
+    /// <summary>Erases every achievement and all progress towards them; what they unlocked is locked again.</summary>
+    public static void Delete()
+    {
+        _save = new Save();
+        EarnedThisGame.Clear();
+        try
+        {
+            File.Delete(FilePath);
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning("[Achievements] Can't delete " + FilePath + ": " + e.Message);
+        }
+        GameSave.Sync();
     }
 
     /// <summary>True once the achievement is earned: its feature is unlocked.</summary>

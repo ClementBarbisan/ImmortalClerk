@@ -35,9 +35,9 @@ public class StartMenu : MonoBehaviour
             resumeRect.sizeDelta = new Vector2(340f, 64f);
         }
 
-        // Always there, but pale when no game is saved: there is nothing to erase.
-        Button reset = UiKit.MakeButton(canvas, "Reset", 18f, () => ResetWindow.Open(saved.year, EraseGame));
-        reset.interactable = saved != null;
+        // Always there, but pale when there is nothing to erase: no saved game and no achievement.
+        Button reset = UiKit.MakeButton(canvas, "Reset", 18f, () => ResetWindow.Open(saved, EraseAll));
+        reset.interactable = saved != null || Achievements.Any;
         RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = new Vector2(0.5f, 0.5f);
         resetRect.sizeDelta = new Vector2(170f, 44f);
@@ -75,10 +75,11 @@ public class StartMenu : MonoBehaviour
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
     }
 
-    /// <summary>Erases the saved game and shows the menu without it.</summary>
-    private void EraseGame()
+    /// <summary>Erases the saved game and the achievements, and shows the menu without them.</summary>
+    private void EraseAll()
     {
         GameSave.Delete();
+        Achievements.Delete();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 

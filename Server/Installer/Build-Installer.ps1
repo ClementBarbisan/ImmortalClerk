@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Builds the generation server's installer package in Builds\ServerInstaller.
+    Builds the generation server's installer package in Server\Installer\Output (apart from the game's builds).
 
 .DESCRIPTION
     By default: a small package (ImmortalClerkServer-Installer.zip, a few KB) that downloads Forge, Ollama and
@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $server = Split-Path -Parent $here
 $project = Split-Path -Parent $server
-$out = Join-Path $project "Builds\ServerInstaller"
+$out = Join-Path $here "Output"
 $package = Join-Path $out "ImmortalClerkServer-Installer"
 
 if (Test-Path $package) { Remove-Item -Recurse -Force $package }

@@ -238,10 +238,23 @@ public class Player : MonoBehaviour
         RectTransform deedsRect = (RectTransform)deeds.transform;
         deedsRect.anchorMin = deedsRect.anchorMax = deedsRect.pivot = new Vector2(0f, 1f);
         deedsRect.sizeDelta = new Vector2(112f, 32f);
+        Button menu = UiKit.MakeButton(box, "Menu", 13f, BackToMenu);
+        RectTransform menuRect = (RectTransform)menu.transform;
+        menuRect.anchorMin = menuRect.anchorMax = menuRect.pivot = Vector2.zero;
+        menuRect.sizeDelta = new Vector2(112f, 24f);
         TextMeshProUGUI seed = UiKit.Text(box, "Seed", "World " + Seed, 12f, TextAlignmentOptions.Center);
         seed.color = Color.white;
         UiKit.Stretch(seed.rectTransform, new Vector2(0.4f, 0f), new Vector2(1f, 0.46f), Vector2.zero, Vector2.zero);
         Debug.Log("[Map] World seed " + Seed + ".");
+    }
+
+    /// <summary>Saves the game and goes back to the start menu, where Continue takes it up again.</summary>
+    private void BackToMenu()
+    {
+        if (_ended)
+            return;
+        SaveGame();
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex - 1);
     }
 
     /// <summary>One of the speed buttons: 0 stops the years, 1 to 3 are the speeds.</summary>

@@ -2,23 +2,25 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>Asks before a game is erased: one wrong click must not cost a long game.</summary>
+/// <summary>Asks before the game and the achievements are erased: one wrong click must not cost them.</summary>
 public static class ResetWindow
 {
-    /// <summary>Shows the question; erase runs only when the player confirms.</summary>
-    public static void Open(int year, UnityEngine.Events.UnityAction erase)
+    /// <summary>Shows the question (saved: the game in progress, or null); erase runs only when the player confirms.</summary>
+    public static void Open(GameSave.State saved, UnityEngine.Events.UnityAction erase)
     {
         Transform canvas = UiKit.RootCanvas();
         if (canvas == null)
             return;
         UiKit.Window window = UiKit.MakeWindow(canvas, "Reset", new Vector2(0.28f, 0.3f), new Vector2(0.72f, 0.7f));
         UiKit.OnTop(window.root, 90);
-        window.title.text = "Erase this game?";
-        UiKit.Text(window.content, "Question", "The game of year " + year + " will be erased for good, with its peoples and " +
-                                               "their stories. Your achievements stay.", 20f, TextAlignmentOptions.Center);
+        window.title.text = "Erase all?";
+        string question = saved != null
+            ? "The game of year " + saved.year + " and all your achievements will be erased for good, with what they unlocked."
+            : "All your achievements will be erased for good, with what they unlocked.";
+        UiKit.Text(window.content, "Question", question, 20f, TextAlignmentOptions.Center);
         RectTransform row = UiKit.Row(window.content, 24f);
         row.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;
-        Size(UiKit.MakeButton(row, "Keep playing", 18f, () => Object.Destroy(window.root)));
+        Size(UiKit.MakeButton(row, "Keep them", 18f, () => Object.Destroy(window.root)));
         Size(UiKit.MakeButton(row, "Erase", 18f, erase));
     }
 
