@@ -291,6 +291,9 @@ class Forge:
         env = dict(os.environ)
         # Forge's scripts call each other by bare name, which fails when this variable is set.
         env.pop("NoDefaultCurrentDirectoryInExePath", None)
+        # Forge opens its web page in the browser at each start unless it thinks it is restarting:
+        # the game only uses its API, so the page is never wanted.
+        env["SD_WEBUI_RESTARTING"] = "1"
         # Forge listens on 127.0.0.1 only (no --listen): the game reaches it through this server.
         self.process = subprocess.Popen(["cmd.exe", "/c", "run.bat"], cwd=self.config["folder"], env=env,
                                         **(backend_window() or backend_output("forge")))
