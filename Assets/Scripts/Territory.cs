@@ -459,6 +459,37 @@ public class Territory : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// A disaster empties one of the civilisation's lands (never its city), on its border if it can: it goes
+    /// back to the wild. True if a land was lost.
+    /// </summary>
+    public bool LoseLand(Civilisation civ)
+    {
+        if (_owner == null)
+            return false;
+        List<int> lands = new List<int>();
+        List<int> edge = new List<int>();
+        for (int i = 0; i < _owner.Length; i++)
+        {
+            if (_owner[i] != civ || IsCapital(i))
+                continue;
+            lands.Add(i);
+            int x = i % _cols, y = i / _cols;
+            if ((x > 0 && _owner[i - 1] != civ) || (x < _cols - 1 && _owner[i + 1] != civ) ||
+                (y > 0 && _owner[i - _cols] != civ) || (y < _rows - 1 && _owner[i + _cols] != civ))
+                edge.Add(i);
+        }
+        List<int> pool = edge.Count > 0 ? edge : lands;
+        if (pool.Count == 0)
+            return false;
+        int cell = pool[Random.Range(0, pool.Count)];
+        _owner[cell] = null;
+        _flash[cell] = flashSeconds;
+        _flashing = true;
+        Paint();
+        return true;
+    }
+
     private bool IsCapital(int cell)
     {
         foreach (int capital in _capital.Values)

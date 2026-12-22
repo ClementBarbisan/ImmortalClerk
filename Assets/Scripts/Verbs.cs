@@ -95,6 +95,8 @@ public class Verbs : MonoBehaviour
             if (wordSprite != null)
                 go.GetComponentInChildren<Image>().sprite = wordSprite;
             go.transform.SetParent(_panel.transform);
+            // Hovering shows how the word would move their leanings.
+            WordTooltip.Attach(go, _civ.data.TechnologyTree[tech].words.verbs[i], _civ);
             // A word forbidden by an event (Dogma, Age of Reason...) is shown, greyed, with the event's name.
             ValueEvents.ValueEvent forbiddenBy = _civ.ForbiddenBy(_civ.data.TechnologyTree[tech].words.verbs[i]);
             if (forbiddenBy != null)

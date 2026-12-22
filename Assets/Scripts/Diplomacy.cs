@@ -96,6 +96,7 @@ public class Diplomacy : MonoBehaviour
         SetRelation(a, b, false);
         _warStarted[Key(a, b)] = Year;
         Notifications.Instance.AddText(a.DisplayName + " declares war on " + b.DisplayName + "!");
+        Sfx.Play(Sfx.Kind.War);
         a.Chronicle("war", "War with " + b.DisplayName, why);
         b.Chronicle("war", "War with " + a.DisplayName,
             "The " + a.DisplayName + " people declared war on them.");
@@ -211,6 +212,13 @@ public class Diplomacy : MonoBehaviour
             (AreAllies(from, civ) || AtWar(from, civ) ? known : unknown).Add(civ);
         }
         List<Civilisation> pool = unknown.Count > 0 ? unknown : known;
+        // Now and then (or when there is no one else), the ruins of a fallen people.
+        List<Civilisation> ruins = new List<Civilisation>();
+        foreach (Civilisation civ in civs)
+            if (civ != from && civ.done)
+                ruins.Add(civ);
+        if (ruins.Count > 0 && (pool.Count == 0 || Random.value < 0.3f))
+            pool = ruins;
         if (pool.Count == 0)
             return;
         Civilisation to = pool[Random.Range(0, pool.Count)];
@@ -246,8 +254,15 @@ public class Diplomacy : MonoBehaviour
     /// <summary>What the expedition leads to, from both peoples' leanings.</summary>
     private void Arrive(Civilisation from, Civilisation to)
     {
-        if (from.done || to.done)
+        if (from.done)
             return;
+        // The ruins of a fallen people: the explorers may find one of its words.
+        if (to.done)
+        {
+            Notifications.Instance.AddText(from.DisplayName + " explores the ruins of " + to.DisplayName + ".");
+            from.ExploreRuins(to);
+            return;
+        }
         Vector4 mine = from.Values, theirs = to.Values;
         float high = _territory.highValue;
         if (mine.w >= high && mine.w >= mine.y)

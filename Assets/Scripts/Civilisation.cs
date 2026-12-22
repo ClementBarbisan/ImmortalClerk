@@ -11,7 +11,7 @@ using UnityEngine.Serialization;
 using UnityEngine.UI;
 using Random = UnityEngine.Random;
 
-public class Civilisation : MonoBehaviour
+public partial class Civilisation : MonoBehaviour
 {
     public JsonParser.Data data;
 
@@ -206,6 +206,13 @@ public class Civilisation : MonoBehaviour
 
         ArrangeWindow();
         BuildResearchPanel();
+        AddTreeButton();
+        // A civilisation that had turned away in a saved game is still ruins.
+        if (data.fallenYear > 0)
+        {
+            done = true;
+            MarkRuins();
+        }
         // Stories from a loaded game, in tech tree order.
         _chronicle.AddRange(data.TechnologyTree.FindAll(x => !string.IsNullOrEmpty(x.story)));
         _journal = gameObject.AddComponent<CivilisationJournal>();
@@ -638,6 +645,7 @@ public class Civilisation : MonoBehaviour
 
     public void AddTurn()
     {
+        LifeTurn();
         for (int i = 0; i < data.TechnologyTree.Count; i++)
         {
             if (data.TechnologyTree[i].useable && !data.TechnologyTree[i].learned)
@@ -650,6 +658,7 @@ public class Civilisation : MonoBehaviour
                     Notifications.Instance.gameObject.SetActive(true);
                     Notifications.Instance.TimeVisible += 2.5f;
                     Notifications.Instance.AddText("New Technology " + DisplayName + " : " + tech.name);
+                    Sfx.Play(Sfx.Kind.Discovery);
                     tech.learned = true;
                     tmpStructPlayer.learned = true;
                     Player.Instance.data.TechnologyTree[i] = tmpStructPlayer;
@@ -669,7 +678,12 @@ public class Civilisation : MonoBehaviour
                                 ? "."
                                 : ", taught by the sentence \"" + tech.imagePhrase + "\"."), null, newWord);
                     if (tech.name == "aerospatial")
-                        Player.Instance.Done("End");
+                    {
+                        // Their strongest leaning decides how the story ends.
+                        GameSummary.Finish(this);
+                        Player.Instance.Done("end");
+                        return;
+                    }
                 }
                 else
                 {
@@ -730,7 +744,15 @@ public class Civilisation : MonoBehaviour
         }
 
         Vector4 valuesBefore = _currentValues;
-        _currentValues += Vector4.Scale((tmpObject + tmpVerb), tmpSubject * (_trustIndice.value / 100f * _valueImpact));
+        List<string> sentence = GetSentenceWords();
+        List<string> sentenceTechs = new List<string>();
+        foreach (Word word in _words)
+            if (word.technos != null)
+                sentenceTechs.Add(word.technos.name);
+        // Words heard too often lately move them less.
+        float freshness = SentenceFreshness(sentence);
+        _currentValues += Vector4.Scale((tmpObject + tmpVerb),
+            tmpSubject * (_trustIndice.value / 100f * _valueImpact * freshness));
         _religion.value = _currentValues.x;
         _social.value = _currentValues.y;
         _science.value = _currentValues.z;
@@ -740,8 +762,10 @@ public class Civilisation : MonoBehaviour
         tmpSubject = Vector4.zero;
         tmpVerb = Vector4.zero;
 
-        List<string> sentence = GetSentenceWords();
         RememberStyleWords(sentence);
+        RememberHeard(sentence);
+        CheckClash(valuesBefore);
+        CheckWish(sentenceTechs, valuesBefore);
         if (_techFound)
         {
             // The word it brings is learned when the research ends (AddTurn), not now: only whether they
@@ -755,27 +779,7 @@ public class Civilisation : MonoBehaviour
         WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
             valuesBefore);
         UpdateValueEvents();
-
-        if (_trustIndice.value < 2f)
-        {
-            CloseCiv("trust");
-        }
-        if (_religion.value >= 100f || _religion.value <= 2f)
-        {
-            CloseCiv("religion");
-        }
-        if (_social.value >= 100f || _social.value <= 2f)
-        {
-            CloseCiv("social");
-        }
-        if (_science.value >= 100f || _science.value <= 2f)
-        {
-            CloseCiv("science");
-        }
-        if (_conquest.value >= 100f || _conquest.value <= 2f)
-        {
-            CloseCiv("conquest");
-        }
+        CheckCollapse();
 
         for (int i = 0; i < _words.Length; i++)
         {
@@ -888,7 +892,11 @@ public class Civilisation : MonoBehaviour
         for (int i = 0; i < 4; i++)
             moved = Mathf.Max(moved, Mathf.Abs(_currentValues[i] - data.eraValues[i]));
         if (years >= _yearsPerAge || (years >= _minYearsPerAge && moved >= _ageShift))
-            StartCoroutine(WriteAge(year, years));
+        {
+            _writingAge = true;
+            // On the Player: this civilisation is inactive while another one's window is open.
+            Player.Instance.StartCoroutine(WriteAge(year, years));
+        }
     }
 
     /// <summary>
@@ -929,17 +937,25 @@ public class Civilisation : MonoBehaviour
             if (e != null)
                 events.Add(e.title);
         }
+        // The disasters and wonders of these years.
+        if (data.recentDisasters != null)
+        {
+            events.AddRange(data.recentDisasters);
+            data.recentDisasters.Clear();
+        }
         string shift = CivilisationJournal.DescribeShift(before, _currentValues);
 
         StoryInterpreter.Era era = null;
         yield return _storyInterpreter.DescribeEra(context, years, shift, events, discoveries, DescribeLands(),
             written => era = written);
         _writingAge = false;
-        if (era == null || done)
+        if (this == null || era == null || done)
             yield break;
         string title = string.IsNullOrWhiteSpace(era.title) ? "A new age" : era.title.Trim();
         _journal.Add("era", title, era.story.Trim());
         Notifications.Instance.AddText(DisplayName + " : " + title + ".");
+        // A chapter card: the age's title, story and how their leanings moved.
+        EraSummary.Show(DisplayName, year, title, era.story.Trim(), shift, LatestDiscoverySprite());
         Debug.Log("[Chronicle] " + DisplayName + ", year " + year + " — " + title + ": " + era.story +
                   "\nValues: " + context.values + (shift != null ? " (" + shift + ")" : ""));
     }
@@ -1165,7 +1181,7 @@ public class Civilisation : MonoBehaviour
                                     Mathf.Max(_currentValues.z, _currentValues.w)) -
                                 Mathf.Min(Mathf.Min(_currentValues.x, _currentValues.y),
                                     Mathf.Min(_currentValues.z, _currentValues.w)));
-        return Mathf.Clamp(balance + data.trustBonus, 0f, 100f);
+        return Mathf.Clamp(balance + data.trustBonus - data.clash, 0f, 100f);
     }
 
     // ---------------------------------------------------------------- Lands
@@ -1204,6 +1220,8 @@ public class Civilisation : MonoBehaviour
             _landsConverted++;
         if (holder == null)
             return;
+        if (conquest && Random.value < _conquestWordChance)
+            BorrowWord(holder, "They took it from the " + holder.DisplayName + " people, with one of their lands.");
         string how = conquest ? " conquers a land of " : " converts a land of ";
         Notifications.Instance.AddText(DisplayName + how + holder.DisplayName + ".");
         if (_journal != null)
@@ -1312,8 +1330,9 @@ public class Civilisation : MonoBehaviour
     private List<string> LearnDiscoveryWords(JsonParser.Technos tech)
     {
         List<string> learned = new List<string>();
-        int count = tech.earnsWord ? 2 : 1;
+        int count = (tech.earnsWord ? 2 : 1) + data.extraWords;
         tech.earnsWord = false;
+        data.extraWords = 0;
         List<JsonParser.Word> words = tech.words.subjects.Count > 0 ? tech.words.subjects
             : tech.words.verbs.Count > 0 ? tech.words.verbs : tech.words.objects;
         for (int n = 0; n < count; n++)
@@ -1352,8 +1371,13 @@ public class Civilisation : MonoBehaviour
         if (!done && _journal != null)
             _journal.Add("end", "Turned away from you", WhyTheyLeft(reason));
         done = true;
+        data.fallenYear = Mathf.Max(1, Player.Instance.turn);
+        MarkRuins();
+        // Only its own window closes: a disaster can end it while another civilisation's window is open.
+        bool wasOpen = _open.activeSelf;
         Player.Instance.Done(reason);
-        Player.Instance.Close();
+        if (wasOpen)
+            Player.Instance.Close();
         _open.SetActive(false);
         OpenButton.SetActive(true);
     }
@@ -1447,7 +1471,7 @@ public class Civilisation : MonoBehaviour
 
         if (tmpObject != Vector4.zero || tmpVerb != Vector4.zero || tmpSubject != Vector4.zero)
         {
-            float tmpValue = _trustIndice.value;
+            float tmpValue = _trustIndice.value * PreviewFreshness();
             _religion.value = _currentValues.x + (tmpObject.x + tmpVerb.x) * (tmpSubject.x * (tmpValue / 100f * _valueImpact));
             _social.value = _currentValues.y + (tmpObject.y + tmpVerb.y) * (tmpSubject.y * (tmpValue / 100f * _valueImpact));
             _science.value = _currentValues.z + (tmpObject.z + tmpVerb.z) * (tmpSubject.z * (tmpValue / 100f * _valueImpact));

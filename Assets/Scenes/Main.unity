@@ -277,8 +277,8 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 256516178}
-  - {fileID: 1263358402}
   - {fileID: 7035895}
+  - {fileID: 1263358402}
   - {fileID: 1431308226}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -458,10 +458,28 @@ MonoBehaviour:
     TechnologyTree: []
     styleWords: []
     journal: []
+    civName: 
+    activeEvents: []
+    lastEraYear: 0
+    eraValues: {x: 0, y: 0, z: 0, w: 0}
+    trustBonus: 0
+    allies: []
+    enemies: []
+    wish: 
+    wishYear: 0
+    nextWishYear: 0
+    extraWords: 0
+    heardWords: []
+    clash: 0
+    hints: []
+    lastDisasterYear: 0
+    nextDisasterYear: 0
+    recentDisasters: []
+    fallenYear: 0
   turn: 0
   _prefabWordKeeper: {fileID: 6797882220972824072, guid: f963f762af685694f8c01f9f0330e7fe,
     type: 3}
-  _parent: {fileID: 60867420}
+  _parent: {fileID: 7035895}
   debug: 1
   autosave: 0
   firstKeeperDelay: {x: 0, y: 4}
@@ -469,6 +487,10 @@ MonoBehaviour:
   keeperInterval: {x: 10, y: 19}
   wordKeep: 1
   lastTurn: 0
+  speeds:
+  - 1
+  - 2
+  - 4
 --- !u!1 &1263358401
 GameObject:
   m_ObjectHideFlags: 0
@@ -531,6 +553,8 @@ MonoBehaviour:
   _text: {fileID: 4190403908849106337, guid: 8c358762394f7ab419f030031f2b10b7, type: 3}
   textColor: {r: 0, g: 0, b: 0, a: 1}
   fontSize: 20
+  padding: {x: 16, y: 12}
+  spacing: 6
 --- !u!114 &1263358406
 MonoBehaviour:
   m_ObjectHideFlags: 0

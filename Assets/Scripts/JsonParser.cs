@@ -46,6 +46,26 @@ public class JsonParser : MonoBehaviour
         public List<string> allies;
         /// <summary>The civilisations (object names) this one is at war with.</summary>
         public List<string> enemies;
+        /// <summary>What the civilisation asks of the player now (Wishes id), or empty.</summary>
+        public string wish;
+        /// <summary>The year the wish was made, and the year the next one may come.</summary>
+        public int wishYear;
+        public int nextWishYear;
+        /// <summary>Extra words their next discoveries teach, earned by answering their wishes.</summary>
+        public int extraWords;
+        /// <summary>The words of the latest sentences, oldest first, repeated: a word heard too often moves them less.</summary>
+        public List<string> heardWords;
+        /// <summary>Trust lost to sentences that went against what they are; it fades with the years.</summary>
+        public float clash;
+        /// <summary>Technologies whose two roots the player bought as a hint in the tree of knowledge.</summary>
+        public List<string> hints;
+        /// <summary>The year of the latest disaster, and the next year one may strike.</summary>
+        public int lastDisasterYear;
+        public int nextDisasterYear;
+        /// <summary>Disasters (and wonders) since the latest age story, for the chronicler.</summary>
+        public List<string> recentDisasters;
+        /// <summary>The year the civilisation turned away (its ruins stay on the map), or 0.</summary>
+        public int fallenYear;
     };
 
     /// <summary>One entry of a civilisation's journal.</summary>

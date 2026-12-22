@@ -41,6 +41,23 @@ public class Player : MonoBehaviour
     private List<GameObject> _wordKeepers;
     private bool _open;
 
+    [Header("Speed")]
+    [Tooltip("The speeds the speed button goes through, in years per second.")]
+    public float[] speeds = { 1f, 2f, 4f };
+    private int _speedIndex;
+    private GameObject _speedBox;
+    private TextMeshProUGUI _speedLabel;
+
+    /// <summary>The world's seed: the same seed makes the same map and the same peoples' names.</summary>
+    public int Seed { get; private set; }
+
+    /// <summary>The seed for this game: the one chosen in the start menu, or a new one.</summary>
+    public static int ChooseSeed()
+    {
+        int seed = PlayerPrefs.GetInt("seed", 0);
+        return seed != 0 ? seed : Random.Range(100000, 1000000);
+    }
+
     public void AddTurn()
     {
         for (int i = 0; i < _civilisations.Length; i++)
@@ -145,9 +162,48 @@ public class Player : MonoBehaviour
     // Start is called before the first frame update
     void Start()
     {
-        FindObjectOfType<CivilisationSpawner>().SpawnCivilisations();
+        Seed = ChooseSeed();
+        FindObjectOfType<CivilisationSpawner>().SpawnCivilisations(Seed);
         _civilisations = FindObjectsOfType<Civilisation>();
+        BuildSpeedBox();
     }
+
+    /// <summary>
+    /// In the bottom-right corner of the map: a button that speeds the years up (x1, x2, x4), and the world's
+    /// seed, to share. Hidden while a civilisation's window is open.
+    /// </summary>
+    private void BuildSpeedBox()
+    {
+        Transform canvas = _turnText != null ? _turnText.canvas.rootCanvas.transform : UiKit.RootCanvas();
+        if (canvas == null)
+            return;
+        _speedBox = new GameObject("Speed", typeof(RectTransform));
+        RectTransform box = (RectTransform)_speedBox.transform;
+        box.SetParent(canvas, false);
+        // In the bottom-right corner, inside the margin where no city is placed.
+        box.anchorMin = box.anchorMax = new Vector2(1f, 0f);
+        box.pivot = new Vector2(1f, 0f);
+        box.sizeDelta = new Vector2(124f, 52f);
+        box.anchoredPosition = new Vector2(-44f, 30f);
+        UiKit.OnTop(_speedBox, 50);
+        Button button = UiKit.MakeButton(box, "Speed x1", 14f, NextSpeed);
+        RectTransform buttonRect = (RectTransform)button.transform;
+        UiKit.Stretch(buttonRect, new Vector2(0f, 0.5f), Vector2.one, Vector2.zero, Vector2.zero);
+        _speedLabel = button.GetComponentInChildren<TextMeshProUGUI>();
+        TextMeshProUGUI seed = UiKit.Text(box, "Seed", "World " + Seed, 12f, TextAlignmentOptions.Center);
+        seed.color = Color.white;
+        UiKit.Stretch(seed.rectTransform, Vector2.zero, new Vector2(1f, 0.5f), Vector2.zero, Vector2.zero);
+        Debug.Log("[Map] World seed " + Seed + ".");
+    }
+
+    private void NextSpeed()
+    {
+        _speedIndex = (_speedIndex + 1) % Mathf.Max(1, speeds.Length);
+        if (_speedLabel != null)
+            _speedLabel.text = "Speed x" + Speed;
+    }
+
+    private float Speed => speeds != null && speeds.Length > 0 ? speeds[Mathf.Clamp(_speedIndex, 0, speeds.Length - 1)] : 1f;
 
     public void Done(string level)
     {
@@ -178,6 +234,7 @@ public class Player : MonoBehaviour
 
             if (fail)
             {
+                GameSummary.Fail();
                 File.Delete(Application.persistentDataPath + "/" + gameObject.name + ".save");
                 for (int i = 0; i < _civilisations.Length; i++)
                 {
@@ -197,6 +254,8 @@ public class Player : MonoBehaviour
     public void Close()
     {
         _open = false;
+        if (_speedBox != null)
+            _speedBox.SetActive(true);
         for (int i = 0; i < _civilisations.Length; i++)
             _civilisations[i].gameObject.SetActive(true);
         for (int i = 0; i < _wordKeepers.Count; i++)
@@ -208,6 +267,8 @@ public class Player : MonoBehaviour
     public void Open(GameObject obj)
     {
         _open = true;
+        if (_speedBox != null)
+            _speedBox.SetActive(false);
         for (int i = 0; i < _civilisations.Length; i++)
         {
             if (_civilisations[i].gameObject != obj)
@@ -241,7 +302,7 @@ public class Player : MonoBehaviour
 
     void Update()
     {
-        _turns += Time.deltaTime;
+        _turns += Time.deltaTime * Speed;
         if (turn != (int)(_turns))
         {
             turn = (int)(_turns);

@@ -13,11 +13,14 @@ public class CivilisationSpawner : MonoBehaviour
     [Tooltip("Smallest distance between two civilisations, as a share of the map's height.")]
     [SerializeField, Range(0f, 0.6f)] private float _minDistance = 0.25f;
 
-    public void SpawnCivilisations()
+    /// <summary>Makes the world from a seed: the same seed gives the same map, places and peoples' names.</summary>
+    public void SpawnCivilisations(int seed)
     {
         BiomeMap map = _background.GetComponent<BiomeMap>();
         if (map == null)
             map = _background.AddComponent<BiomeMap>();
+        Random.InitState(seed);
+        map.seed = seed;
         map.Generate();
         // The lands each civilisation holds, shown over the map.
         if (map.GetComponent<Territory>() == null)
@@ -34,7 +37,12 @@ public class CivilisationSpawner : MonoBehaviour
             // On its spot of the map, the whole button kept on screen (also if the window changes).
             KeepOnScreen.PlaceAt((RectTransform)civ.OpenButton.transform, map.WorldPoint(spots[i]));
             civ.gameObject.layer = default;
+            // Named now, from the seed (a civilisation loaded from a save keeps its name).
+            if (string.IsNullOrEmpty(civ.data.civName))
+                civ.data.civName = CivilisationNames.Generate();
             Debug.Log("[Map] Civilisation " + civ.name + " settles in " + map.BiomeAt(spots[i]) + ".");
         }
+        // The rest of the game isn't bound to the seed.
+        Random.InitState(System.Environment.TickCount);
     }
 }
