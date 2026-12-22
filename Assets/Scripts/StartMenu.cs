@@ -19,6 +19,30 @@ public class StartMenu : MonoBehaviour
         deedsRect.sizeDelta = new Vector2(170f, 44f);
         deedsRect.anchoredPosition = new Vector2(-70f, 70f);
 
+        Button rules = UiKit.MakeButton(canvas, "How to play", 18f, RulesWindow.Open);
+        RectTransform rulesRect = (RectTransform)rules.transform;
+        rulesRect.anchorMin = rulesRect.anchorMax = rulesRect.pivot = Vector2.zero;
+        rulesRect.sizeDelta = new Vector2(170f, 44f);
+        rulesRect.anchoredPosition = new Vector2(70f, 70f);
+
+        // The game left in progress, if there is one.
+        GameSave.State saved = GameSave.Read();
+        if (saved != null)
+        {
+            Button resume = UiKit.MakeButton(canvas, "Continue - year " + saved.year, 28f, ContinueGame);
+            RectTransform resumeRect = (RectTransform)resume.transform;
+            resumeRect.anchorMin = resumeRect.anchorMax = resumeRect.pivot = new Vector2(0.5f, 0.5f);
+            resumeRect.sizeDelta = new Vector2(340f, 64f);
+        }
+
+        // Always there, but pale when no game is saved: there is nothing to erase.
+        Button reset = UiKit.MakeButton(canvas, "Reset", 18f, () => ResetWindow.Open(saved.year, EraseGame));
+        reset.interactable = saved != null;
+        RectTransform resetRect = (RectTransform)reset.transform;
+        resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = new Vector2(0.5f, 0.5f);
+        resetRect.sizeDelta = new Vector2(170f, 44f);
+        resetRect.anchoredPosition = new Vector2(0f, saved != null ? -68f : 0f);
+
         GameObject field = TMP_DefaultControls.CreateInputField(new TMP_DefaultControls.Resources());
         field.name = "Seed";
         RectTransform rect = (RectTransform)field.transform;
@@ -39,13 +63,29 @@ public class StartMenu : MonoBehaviour
         }
         if (_seed.placeholder is TMP_Text placeholder)
             placeholder.text = "World seed (empty: a new world)";
-        int saved = PlayerPrefs.GetInt("seed", 0);
-        if (saved != 0)
-            _seed.text = saved.ToString();
+        int savedSeed = PlayerPrefs.GetInt("seed", 0);
+        if (savedSeed != 0)
+            _seed.text = savedSeed.ToString();
     }
 
+    /// <summary>Goes on with the saved game.</summary>
+    private void ContinueGame()
+    {
+        if (GameSave.Continue())
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
+    }
+
+    /// <summary>Erases the saved game and shows the menu without it.</summary>
+    private void EraseGame()
+    {
+        GameSave.Delete();
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    /// <summary>A new game; it takes the place of the saved one at its first save.</summary>
     public void ChangeLevel(bool debug)
     {
+        GameSave.StartNew();
         PlayerPrefs.SetString("debug", debug.ToString());
         // The seed typed in, so a world can be shared; none makes a new world.
         int seed = 0;

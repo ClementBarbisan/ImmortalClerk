@@ -339,7 +339,7 @@ $newConfig = [ordered]@{
 }
 # Settings changed by hand are kept (limits, GPU reserve, sampler...).
 if ($config) {
-    foreach ($name in @("limits", "request_timeout_seconds", "backend_startup_seconds")) {
+    foreach ($name in @("limits", "web_origins", "request_timeout_seconds", "backend_startup_seconds")) {
         if ($config.PSObject.Properties[$name]) { $newConfig[$name] = $config.$name }
     }
     foreach ($section in @("forge", "ollama")) {

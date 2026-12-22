@@ -37,6 +37,48 @@ public static class ArtNouveauPainter
     public static Sprite ScreenFrame => _screenFrame != null ? _screenFrame : _screenFrame = MakeFrame(256, 96, 3.4f, true, 0.35f);
     public static Sprite Bar => _bar != null ? _bar : _bar = MakeBar();
 
+    private static Sprite _blankPicture, _noPicture, _loadingWreath;
+
+    /// <summary>The parchment a picture will be painted on (not an own sprite for the theme: it gets a frame).</summary>
+    public static Sprite BlankPicture => _blankPicture != null ? _blankPicture : _blankPicture = MakeBlankPicture(false);
+    /// <summary>The same with a pale flower, for a picture that can't be made.</summary>
+    public static Sprite NoPicture => _noPicture != null ? _noPicture : _noPicture = MakeBlankPicture(true);
+    /// <summary>A ring of leaves fading one after the other: turning, it says a picture is being made.</summary>
+    public static Sprite LoadingWreath => _loadingWreath != null ? _loadingWreath : _loadingWreath = MakeLoadingWreath();
+
+    private static Sprite MakeBlankPicture(bool flower)
+    {
+        const int size = 96;
+        Canvas2D c = new Canvas2D(size, size);
+        c.FillRoundRect(0, 0, size, size, 6, (u, v) => Color.Lerp(Parchment, ParchmentShade,
+            1.6f * ((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f))));
+        if (flower)
+        {
+            Color petal = new Color(Gold.r, Gold.g, Gold.b, 0.4f);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = -Mathf.PI / 2f + i * 2f * Mathf.PI / 5f;
+                c.Leaf(48f + 12f * Mathf.Cos(a), 48f + 12f * Mathf.Sin(a), a, 21f, 10f, petal);
+            }
+            c.Dot(48f, 48f, 4f, new Color(Terracotta.r, Terracotta.g, Terracotta.b, 0.5f));
+        }
+        return c.ToSprite("Art Nouveau " + (flower ? "no picture" : "blank picture"), 0);
+    }
+
+    private static Sprite MakeLoadingWreath()
+    {
+        const int size = 64, leaves = 9;
+        Canvas2D c = new Canvas2D(size, size);
+        for (int i = 0; i < leaves; i++)
+        {
+            float a = i * 2f * Mathf.PI / leaves, strength = (i + 1f) / leaves;
+            Color colour = i == leaves - 1 ? Terracotta : Color.Lerp(LightGold, Gold, strength);
+            colour.a = Mathf.Lerp(0.15f, 1f, strength);
+            c.Leaf(32f + 22f * Mathf.Cos(a), 32f + 22f * Mathf.Sin(a), a + Mathf.PI * 0.36f, 16f, 7f, colour);
+        }
+        return c.ToSprite("Art Nouveau loading wreath", 0);
+    }
+
     private static Sprite _tube, _liquid, _gauge, _toast, _paperToast;
 
     /// <summary>A notification's background: deep teal edged in gold, with small curls at its ends.</summary>

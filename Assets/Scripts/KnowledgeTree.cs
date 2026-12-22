@@ -4,7 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// A civilisation's tree of knowledge: the categories it discovered, those it is researching, and, as "?",
+/// A civilisation's tree of knowledge: the categories it discovered, linked to the two each grew out of, those it is researching, and, as "?",
 /// those within reach (both their roots are known). Clicking a "?" asks the word keepers which two
 /// categories lead to it, which costs some of the civilisation's trust. Categories further away are only
 /// counted.
@@ -57,9 +57,11 @@ public class KnowledgeTree : MonoBehaviour
         UiKit.Text(content, "Intro",
             "<i>Each category grows out of two others: a sentence with a verb of one and an object of the other " +
             "starts its research. A <b>?</b> is within reach; click it to ask the word keepers which two lead " +
-            "to it (they will trust you a little less).</i>", 15f);
+            "to it (they will trust you a little less). Point at a discovery to follow its links.</i>", 15f);
 
-        Section(content, "Discovered (" + known.Count + ")", known, Card.Known);
+        UiKit.Rule(content);
+        UiKit.Text(content, "Heading", "<b><smallcaps>Discovered (" + known.Count + ")</smallcaps></b>", 20f);
+        LinkedCards(content, known, depth);
         if (researching.Count > 0)
             Section(content, "Being researched", researching, Card.Researching);
         Section(content, "Within reach (" + reachable.Count + ")", reachable, Card.Reachable);
@@ -70,6 +72,82 @@ public class KnowledgeTree : MonoBehaviour
     }
 
     private enum Card { Known, Researching, Reachable }
+
+    private const float CardWidth = 112f, CardHeight = 98f, ColumnGap = 10f, RowGap = 46f;
+
+    /// <summary>The discoveries in rows, the oldest roots on top, each linked to the two it grew out of.</summary>
+    private void LinkedCards(RectTransform content, List<JsonParser.Technos> known, Dictionary<string, int> depth)
+    {
+        // The window may have just been made: its width is only known once laid out.
+        Canvas.ForceUpdateCanvases();
+        float width = content.rect.width;
+        int perRow = width > CardWidth ? Mathf.Max(1, Mathf.FloorToInt((width - 16f + ColumnGap) / (CardWidth + ColumnGap))) : 7;
+
+        GameObject area = new GameObject("Linked cards", typeof(RectTransform), typeof(LayoutElement));
+        area.transform.SetParent(content, false);
+        GameObject linksObject = new GameObject("Links", typeof(RectTransform), typeof(CanvasRenderer));
+        linksObject.transform.SetParent(area.transform, false);
+        UiKit.Stretch((RectTransform)linksObject.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        TreeLinks links = linksObject.AddComponent<TreeLinks>();
+        links.raycastTarget = false;
+
+        Dictionary<string, RectTransform> cards = new Dictionary<string, RectTransform>();
+        int row = 0;
+        for (int start = 0; start < known.Count;)
+        {
+            int end = start;
+            while (end < known.Count && depth[known[end].name] == depth[known[start].name])
+                end++;
+            // Each card as close as can be to under its roots, so fewer links cross.
+            List<JsonParser.Technos> level = known.GetRange(start, end - start);
+            Dictionary<string, float> under = new Dictionary<string, float>();
+            for (int i = 0; i < level.Count; i++)
+                under[level[i].name] = MiddleOfRoots(level[i], cards) + i * 0.01f;
+            level.Sort((a, b) => under[a.name].CompareTo(under[b.name]));
+            int rows = Mathf.CeilToInt(level.Count / (float)perRow);
+            for (int r = 0; r < rows; r++, row++)
+            {
+                // A long level is dealt over its rows, so each row still spans the whole width.
+                List<JsonParser.Technos> line = new List<JsonParser.Technos>();
+                for (int i = r; i < level.Count; i += rows)
+                    line.Add(level[i]);
+                for (int i = 0; i < line.Count; i++)
+                {
+                    RectTransform card = BuildCard(area.transform, line[i], Card.Known);
+                    card.anchorMin = card.anchorMax = new Vector2(0.5f, 1f);
+                    card.pivot = new Vector2(0.5f, 1f);
+                    card.sizeDelta = new Vector2(CardWidth, CardHeight);
+                    card.anchoredPosition = new Vector2((i - (line.Count - 1) / 2f) * (CardWidth + ColumnGap),
+                        -6f - row * (CardHeight + RowGap));
+                    foreach (string root in new HashSet<string>(line[i].dependances))
+                        if (cards.TryGetValue(root, out RectTransform rootCard))
+                            links.Add(rootCard, card);
+                    cards[line[i].name] = card;
+                    TreeCard pointed = card.GetComponentInChildren<Image>().gameObject.AddComponent<TreeCard>();
+                    pointed.GetComponent<Image>().raycastTarget = true;
+                    pointed.links = links;
+                    pointed.card = card;
+                }
+            }
+            start = end;
+        }
+        LayoutElement size = area.GetComponent<LayoutElement>();
+        size.minHeight = size.preferredHeight = 12f + row * (CardHeight + RowGap) - RowGap;
+    }
+
+    private static float MiddleOfRoots(JsonParser.Technos tech, Dictionary<string, RectTransform> cards)
+    {
+        float sum = 0f;
+        int count = 0;
+        foreach (string root in tech.dependances)
+        {
+            if (!cards.TryGetValue(root, out RectTransform card))
+                continue;
+            sum += card.anchoredPosition.x;
+            count++;
+        }
+        return count > 0 ? sum / count : 0f;
+    }
 
     private void Section(RectTransform content, string heading, List<JsonParser.Technos> techs, Card kind)
     {
@@ -90,7 +168,7 @@ public class KnowledgeTree : MonoBehaviour
             BuildCard(gridObject.transform, tech, kind);
     }
 
-    private void BuildCard(Transform parent, JsonParser.Technos tech, Card kind)
+    private RectTransform BuildCard(Transform parent, JsonParser.Technos tech, Card kind)
     {
         GameObject card = new GameObject(tech.name, typeof(RectTransform), typeof(VerticalLayoutGroup));
         card.transform.SetParent(parent, false);
@@ -114,7 +192,8 @@ public class KnowledgeTree : MonoBehaviour
         }
         else
         {
-            Image picture = UiKit.Picture(card.transform, _civ.GetTechSprite(tech.name), 72f);
+            Image picture = UiKit.Picture(card.transform, null, 72f);
+            _civ.ShowTech(picture, tech.name);
             if (kind == Card.Researching)
                 picture.color = new Color(1f, 1f, 1f, 0.45f);
         }
@@ -126,6 +205,7 @@ public class KnowledgeTree : MonoBehaviour
         text.enableAutoSizing = true;
         text.fontSizeMin = 10f;
         text.fontSizeMax = 14f;
+        return (RectTransform)card.transform;
     }
 
     private void Hint(JsonParser.Technos tech)

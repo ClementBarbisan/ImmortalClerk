@@ -57,9 +57,7 @@ public class Objects : MonoBehaviour
                         Word.Fade(go);
                     // The name under the picture, which doesn't catch the clicks meant for the neighbours.
                     Word.PlaceCaption(go);
-                    Sprite techSprite = _civ.GetTechSprite(_civ.data.TechnologyTree[i].name);
-                    if (techSprite != null)
-                        go.GetComponentInChildren<Image>().sprite = techSprite;
+                    _civ.ShowTech(go.GetComponentInChildren<Image>(), _civ.data.TechnologyTree[i].name);
                 }
             }
         }
@@ -88,9 +86,7 @@ public class Objects : MonoBehaviour
             go.GetComponentInChildren<Button>().onClick.AddListener(delegate
             {
                 ChooseObject(tmpInt, tech); });
-            Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.objects[i].name);
-            if (wordSprite != null)
-                go.GetComponentInChildren<Image>().sprite = wordSprite;
+            _civ.ShowWord(go.GetComponentInChildren<Image>(), _civ.data.TechnologyTree[tech].words.objects[i].name);
             go.transform.SetParent(_panel.transform);
             // Hovering shows how the word would move their leanings.
             WordTooltip.Attach(go, _civ.data.TechnologyTree[tech].words.objects[i], _civ);
@@ -121,9 +117,7 @@ public class Objects : MonoBehaviour
         currentWord.type = Word.wordType.obj;
         _civ.tmpObject = new Vector4(currentWord.word.value[0], currentWord.word.value[1],
             currentWord.word.value[2],currentWord.word.value[3]);
-        Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.objects[index].name);
-        if (wordSprite != null)
-            go.GetComponentInChildren<Image>().sprite = wordSprite;
+        _civ.ShowWord(go.GetComponentInChildren<Image>(), _civ.data.TechnologyTree[tech].words.objects[index].name);
         go.transform.localPosition = Vector3.zero;
         _panel.SetActive(false);
     }

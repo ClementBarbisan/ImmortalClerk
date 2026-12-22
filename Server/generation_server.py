@@ -17,7 +17,8 @@ Safe to put on the internet:
   beyond this computer refuses to start without one); addresses that keep sending wrong keys are blocked;
 - with "tls" set, it speaks HTTPS only (the installer makes a self-signed certificate; games pin its SHA-256);
 - each key has a limit on queued jobs and on requests per minute, and the number of connections is capped;
-- Forge and Ollama stay reachable only from this computer.
+- Forge and Ollama stay reachable only from this computer;
+- web pages may only call it from this computer, or from the addresses in "web_origins" (the browser version).
 
 Only the Python standard library is used: Forge's bundled Python runs it (see start_server.bat).
 
@@ -40,6 +41,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -62,6 +64,9 @@ DEFAULT_CONFIG = {
     "key": "",
     # {"cert": "cert.pem", "key": "key.pem"}, paths relative to this file: HTTPS only.
     "tls": None,
+    # Where the browser (WebGL) version is served from, like "https://clerk.example.org". Pages served by the
+    # player's own computer (localhost) are always accepted.
+    "web_origins": [],
     "limits": {
         "max_connections": 64,
         "queued_images_per_key": 96,
@@ -157,6 +162,19 @@ def load_config():
 
 def is_loopback(host):
     return host in ("127.0.0.1", "localhost", "::1")
+
+
+def origin_allowed(origin, allowed):
+    """Whether a web page served from this origin (scheme://host:port) may call the server."""
+    origin = origin.strip().rstrip("/").lower()
+    try:
+        parts = urllib.parse.urlsplit(origin)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if parts.scheme in ("http", "https") and host and is_loopback(host):
+        return True
+    return origin in {str(o).strip().rstrip("/").lower() for o in allowed or []}
 
 
 # ------------------------------------------------------------------ HTTP to the backends
@@ -501,11 +519,43 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
+        self.allow_origin()
         self.end_headers()
         self.wfile.write(data)
 
+    def page_allowed(self):
+        """True for a game outside a browser (it sends no Origin), or a web page from an accepted address."""
+        origin = self.headers.get("Origin")
+        return origin is None or origin_allowed(origin, self.server.config.get("web_origins"))
+
+    def allow_origin(self):
+        """Lets the page that asked read the answer; browsers hide it otherwise."""
+        origin = self.headers.get("Origin")
+        if origin is not None and self.page_allowed():
+            self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
+
+    def do_OPTIONS(self):
+        """A browser's question before a request with our headers. It carries no key: the request itself will."""
+        allowed = self.headers.get("Origin") is not None and self.page_allowed()
+        self.send_response(204 if allowed else 403)
+        self.allow_origin()
+        if allowed:
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Client-Id, X-ImmortalClerk-Key")
+            self.send_header("Access-Control-Max-Age", "3600")
+            # A page from the internet calling a server on a private network.
+            if self.headers.get("Access-Control-Request-Private-Network") == "true":
+                self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def authorised(self):
-        """Checks the key (any of the configured ones); returns False after answering if it's refused."""
+        """Checks the page's address and the key; returns False after answering if either is refused."""
+        if not self.page_allowed():
+            self.close_connection = True
+            self.reply(403, {"error": "This web page's address isn't in \"web_origins\"."})
+            return False
         address = self.client_address[0]
         guard = self.server.guard
         if guard.is_blocked(address):

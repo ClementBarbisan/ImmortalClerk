@@ -11,7 +11,7 @@ using UnityEngine.UI;
 /// - a people with only its city left can lose it: conquered, it is no more; converted, it takes the other's faith;
 /// - high social life: its trust grows (Civilisation.AddTrustBonus);
 /// - high science: others find it harder to conquer its lands.
-/// The lands are shown over the map in each civilisation's colour. Like the map, they are made anew each play.
+/// The lands are shown over the map in each civilisation's colour. They are made anew each game, and kept in its save.
 /// </summary>
 [RequireComponent(typeof(BiomeMap))]
 public class Territory : MonoBehaviour
@@ -114,7 +114,7 @@ public class Territory : MonoBehaviour
         // Wait a year so the civilisations are placed on the map.
         if (_owner == null)
         {
-            if (year >= 1)
+            if (year >= 1 && Time.timeSinceLevelLoad >= 1f)
                 Build();
             return;
         }
@@ -141,8 +141,7 @@ public class Territory : MonoBehaviour
 
     private void Build()
     {
-        Rect rect = ((RectTransform)transform).rect;
-        float aspect = rect.width > 1f && rect.height > 1f ? rect.width / rect.height : 16f / 9f;
+        float aspect = _map.Aspect;
         _cols = landsAcross;
         _rows = Mathf.Max(4, Mathf.RoundToInt(landsAcross / Mathf.Max(0.1f, aspect)));
         _isLand = new bool[_cols * _rows];
@@ -182,12 +181,40 @@ public class Territory : MonoBehaviour
         }
         foreach (Civilisation civ in _civs)
             _owner[_capital[civ]] = civ;
+        Restore(GameSave.Loaded);
 
         _lastTurnYear = Player.Instance.turn;
         BuildOverlay();
         Paint();
         foreach (Civilisation civ in _civs)
             Debug.Log("[Lands] " + civ.DisplayName + " starts with " + LandsOf(civ) + " lands.");
+    }
+
+    /// <summary>Writes who holds each land.</summary>
+    public void Save(GameSave.State state)
+    {
+        state.landsAcross = _cols;
+        foreach (Civilisation owner in _owner)
+            state.lands.Add(owner == null ? -1 : state.peoples.FindIndex(x => x.name == owner.name));
+    }
+
+    /// <summary>In a continued game, the lands are as they were left.</summary>
+    private void Restore(GameSave.State state)
+    {
+        if (state == null)
+            return;
+        if (state.landsAcross != _cols || state.lands.Count != _owner.Length)
+        {
+            Debug.LogWarning("[Save] The lands were cut differently in this save: they start again.");
+            return;
+        }
+        for (int i = 0; i < _owner.Length; i++)
+        {
+            int index = state.lands[i];
+            _owner[i] = index < 0 || index >= state.peoples.Count
+                ? null
+                : _civs.Find(x => x.name == state.peoples[index].name);
+        }
     }
 
     private void BuildOverlay()

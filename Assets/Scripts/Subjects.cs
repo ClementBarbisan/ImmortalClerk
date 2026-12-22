@@ -57,9 +57,7 @@ public class Subjects : MonoBehaviour
                         Word.Fade(go);
                     // The name under the picture, which doesn't catch the clicks meant for the neighbours.
                     Word.PlaceCaption(go);
-                    Sprite techSprite = _civ.GetTechSprite(_civ.data.TechnologyTree[i].name);
-                    if (techSprite != null)
-                        go.GetComponentInChildren<Image>().sprite = techSprite;
+                    _civ.ShowTech(go.GetComponentInChildren<Image>(), _civ.data.TechnologyTree[i].name);
                 }
             }
         }
@@ -89,9 +87,7 @@ public class Subjects : MonoBehaviour
             go.GetComponentInChildren<Button>().onClick.AddListener(delegate
             {
                 ChooseSubject(tmpInt, tech); });
-            Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.subjects[i].name);
-            if (wordSprite != null)
-                go.GetComponentInChildren<Image>().sprite = wordSprite;
+            _civ.ShowWord(go.GetComponentInChildren<Image>(), _civ.data.TechnologyTree[tech].words.subjects[i].name);
             go.transform.SetParent(_panel.transform);
             // Hovering shows how the word would move their leanings.
             WordTooltip.Attach(go, _civ.data.TechnologyTree[tech].words.subjects[i], _civ);
@@ -123,9 +119,7 @@ public class Subjects : MonoBehaviour
         currentWord.type = Word.wordType.subject;
         _civ.tmpSubject = new Vector4(currentWord.word.value[0], currentWord.word.value[1],
                                                                 currentWord.word.value[2],currentWord.word.value[3]);
-        Sprite wordSprite = _civ.GetWordSprite(_civ.data.TechnologyTree[tech].words.subjects[index].name);
-        if (wordSprite != null)
-            go.GetComponentInChildren<Image>().sprite = wordSprite;
+        _civ.ShowWord(go.GetComponentInChildren<Image>(), _civ.data.TechnologyTree[tech].words.subjects[index].name);
         go.transform.localPosition = Vector3.zero;
         _panel.SetActive(false);
     }

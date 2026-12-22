@@ -285,6 +285,7 @@ public class StoryInterpreter
                 }
                 yield return operation;
 
+                PendingPictures.ServerAnswered(request.result != UnityWebRequest.Result.ConnectionError);
                 if (request.result == UnityWebRequest.Result.Success)
                 {
                     text = request.downloadHandler.text;

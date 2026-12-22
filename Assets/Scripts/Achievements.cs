@@ -141,6 +141,7 @@ public static class Achievements
         try
         {
             File.WriteAllText(FilePath, JsonUtility.ToJson(Data));
+            GameSave.Sync();
         }
         catch (Exception e)
         {

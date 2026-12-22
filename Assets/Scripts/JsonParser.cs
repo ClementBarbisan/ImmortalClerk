@@ -6,7 +6,9 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using UnityEngine.Serialization;
+#if UNITY_EDITOR
 using UnityEditor;
+#endif
 
 [ExecuteInEditMode]
 public class JsonParser : MonoBehaviour
@@ -57,6 +59,10 @@ public class JsonParser : MonoBehaviour
         public List<string> heardWords;
         /// <summary>Trust lost to sentences that went against what they are; it fades with the years.</summary>
         public float clash;
+        /// <summary>The year the player last told them a sentence (0: never yet).</summary>
+        public int lastSpokenYear;
+        /// <summary>Trust lost to the player's silence (see Civilisation.UpdateNeglect).</summary>
+        public float neglect;
         /// <summary>Technologies whose two roots the player bought as a hint in the tree of knowledge.</summary>
         public List<string> hints;
         /// <summary>The year of the latest disaster, and the next year one may strike.</summary>
@@ -170,7 +176,9 @@ public class JsonParser : MonoBehaviour
         {
             string dataJson = JsonUtility.ToJson(data);
             System.IO.File.WriteAllText(Application.dataPath + "/Resources/"  + _nameFile + ".json", dataJson);
+#if UNITY_EDITOR
             AssetDatabase.Refresh();
+#endif
             Save = false;
         }
 

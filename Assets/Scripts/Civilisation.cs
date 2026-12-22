@@ -68,6 +68,7 @@ public partial class Civilisation : MonoBehaviour
     private const string WordFolder = "_words";
     private bool _freshStart;
     private RectTransform _researchPanel;
+    private RectTransform _researchList;
     private TextMeshProUGUI _researchHint;
 
     // The civilisation window's layout, in fractions of the screen (min, max), clear of the screen frame:
@@ -107,7 +108,7 @@ public partial class Civilisation : MonoBehaviour
 
     void Awake()
     {
-        if (!Player.Instance.LoadsSave(gameObject.name))
+        if (GameSave.Next == null)
         {
             _freshStart = true;
             _religion.value = Random.Range(30f, 50f);
@@ -149,17 +150,13 @@ public partial class Civilisation : MonoBehaviour
         }
         else
         {
-            if (PlayerPrefs.HasKey("religion" + gameObject.name))
-                _religion.value = PlayerPrefs.GetFloat("religion" + gameObject.name);
-            if (PlayerPrefs.HasKey("science" + gameObject.name))
-                _science.value = PlayerPrefs.GetFloat("science" + gameObject.name);
-            if (PlayerPrefs.HasKey("social" + gameObject.name))
-                _social.value = PlayerPrefs.GetFloat("social" + gameObject.name);
-            if (PlayerPrefs.HasKey("conquest" + gameObject.name))
-                _conquest.value = PlayerPrefs.GetFloat("conquest" + gameObject.name);
+            Vector4 values = GameSave.Next.values;
+            _religion.value = values.x;
+            _social.value = values.y;
+            _science.value = values.z;
+            _conquest.value = values.w;
             // Brought up to the current tree, so techs and words added since the save are there.
-            data = JsonParser.Instance.UpdateToCurrentTree(
-                JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(Player.SavePath(gameObject.name))));
+            data = JsonParser.Instance.UpdateToCurrentTree(GameSave.Next.data);
         }
         _currentValues = new Vector4(_religion.value, _social.value, _science.value, _conquest.value);
         _trustIndice.value = ComputeNextTrustIndice();
@@ -219,6 +216,8 @@ public partial class Civilisation : MonoBehaviour
             new Vector2(LeftColumn.y, BottomRow.y),
             _autoTechText.font);
         UpdateResearchPanel();
+        if (!_freshStart)
+            Player.Instance.StartCoroutine(PaintMissingTechs());
     }
 
     void OnDestroy()
@@ -247,8 +246,31 @@ public partial class Civilisation : MonoBehaviour
     /// </summary>
     public Sprite GetWordSprite(string wordName)
     {
-        if (_wordSprites.TryGetValue(wordName, out Sprite sprite) && sprite != null)
-            return sprite;
+        return TryGetOwnWordSprite(wordName, out Sprite sprite) ? sprite : TechImageLibrary.GetWordSprite(wordName);
+    }
+
+    /// <summary>Shows a technology's picture in a card, with a loading icon until it is made.</summary>
+    public void ShowTech(Image image, string techName)
+    {
+        PictureSlot.Show(image,
+            () => TryGetOwnTechSprite(techName, out Sprite own) ? own : TechImageLibrary.GetStartPicture(techName),
+            () => TechImageLibrary.GetStartSprite(techName),
+            TechImageGenerator.ImagePath(gameObject.name, techName), PendingPictures.StartKey(techName));
+    }
+
+    /// <summary>Shows a word's picture in a card, with a loading icon until it is made.</summary>
+    public void ShowWord(Image image, string wordName)
+    {
+        PictureSlot.Show(image,
+            () => TryGetOwnWordSprite(wordName, out Sprite own) ? own : TechImageLibrary.GetWordPicture(wordName),
+            () => TechImageLibrary.GetWordSprite(wordName),
+            WordImagePath(wordName), PendingPictures.WordKey(wordName));
+    }
+
+    private bool TryGetOwnWordSprite(string wordName, out Sprite sprite)
+    {
+        if (_wordSprites.TryGetValue(wordName, out sprite) && sprite != null)
+            return true;
         string path = WordImagePath(wordName);
         if (File.Exists(path))
         {
@@ -257,11 +279,12 @@ public partial class Civilisation : MonoBehaviour
             {
                 sprite = TechImageLibrary.ToSprite(texture);
                 _wordSprites[wordName] = sprite;
-                return sprite;
+                return true;
             }
             Destroy(texture);
         }
-        return TechImageLibrary.GetWordSprite(wordName);
+        sprite = null;
+        return false;
     }
 
     private string WordImagePath(string wordName)
@@ -309,12 +332,7 @@ public partial class Civilisation : MonoBehaviour
         _researchPanel.offsetMin = Vector2.zero;
         _researchPanel.offsetMax = Vector2.zero;
         panel.GetComponent<Image>().color = Color.white;
-        // The technologies being researched, in rows that wrap inside the panel.
-        GridLayoutGroup layout = panel.AddComponent<GridLayoutGroup>();
-        layout.cellSize = new Vector2(84f, 112f);
-        layout.spacing = new Vector2(8f, 8f);
-        layout.childAlignment = TextAnchor.UpperCenter;
-        layout.padding = new RectOffset(24, 24, 52, 24);
+        BuildResearchList();
 
         TextMeshProUGUI heading = AddPanelText(_researchPanel, "Heading", "<b>Research</b>", 20f);
         RectTransform headingRect = heading.rectTransform;
@@ -328,6 +346,59 @@ public partial class Civilisation : MonoBehaviour
         hintRect.anchorMax = Vector2.one;
         hintRect.offsetMin = new Vector2(30f, 30f);
         hintRect.offsetMax = new Vector2(-30f, -52f);
+    }
+
+    /// <summary>The technologies being researched: rows of pictures under the heading, which scroll when they don't fit.</summary>
+    private void BuildResearchList()
+    {
+        GameObject view = new GameObject("Research list", typeof(RectTransform), typeof(Image), typeof(RectMask2D),
+            typeof(ScrollRect));
+        RectTransform viewRect = (RectTransform)view.transform;
+        viewRect.SetParent(_researchPanel, false);
+        UiKit.Stretch(viewRect, Vector2.zero, Vector2.one, new Vector2(20f, 20f), new Vector2(-20f, -50f));
+        // Invisible, but it catches the wheel and the drags between the pictures.
+        view.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+
+        GameObject list = new GameObject("Content", typeof(RectTransform), typeof(GridLayoutGroup), typeof(ContentSizeFitter));
+        _researchList = (RectTransform)list.transform;
+        _researchList.SetParent(viewRect, false);
+        _researchList.anchorMin = new Vector2(0f, 1f);
+        _researchList.anchorMax = Vector2.one;
+        _researchList.pivot = new Vector2(0.5f, 1f);
+        _researchList.sizeDelta = Vector2.zero;
+        GridLayoutGroup layout = list.GetComponent<GridLayoutGroup>();
+        layout.cellSize = new Vector2(84f, 118f);
+        layout.spacing = new Vector2(8f, 8f);
+        layout.childAlignment = TextAnchor.UpperCenter;
+        // Room for the pictures' frames, and for the bar on the right.
+        layout.padding = new RectOffset(10, 10, 5, 5);
+        list.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+        // A thin gold bar, only there when the list is longer than the panel. (Named for the theme to leave alone.)
+        GameObject bar = new GameObject("Art Nouveau scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar));
+        RectTransform barRect = (RectTransform)bar.transform;
+        barRect.SetParent(viewRect, false);
+        UiKit.Stretch(barRect, new Vector2(1f, 0f), Vector2.one, new Vector2(-6f, 4f), new Vector2(0f, -4f));
+        Color track = ArtNouveauPainter.Gold;
+        bar.GetComponent<Image>().color = new Color(track.r, track.g, track.b, 0.2f);
+        GameObject handle = new GameObject("Art Nouveau handle", typeof(RectTransform), typeof(Image));
+        RectTransform handleRect = (RectTransform)handle.transform;
+        handleRect.SetParent(barRect, false);
+        UiKit.Stretch(handleRect, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        handle.GetComponent<Image>().color = ArtNouveauPainter.Gold;
+        Scrollbar scrollbar = bar.GetComponent<Scrollbar>();
+        scrollbar.handleRect = handleRect;
+        scrollbar.targetGraphic = handle.GetComponent<Image>();
+        scrollbar.direction = Scrollbar.Direction.BottomToTop;
+
+        ScrollRect scroll = view.GetComponent<ScrollRect>();
+        scroll.viewport = viewRect;
+        scroll.content = _researchList;
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 30f;
+        scroll.verticalScrollbar = scrollbar;
+        scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
     }
 
     /// <summary>The journal shows the latest stories and pictures.</summary>
@@ -452,7 +523,7 @@ public partial class Civilisation : MonoBehaviour
     private ResearchItem CreateResearchItem(string techName)
     {
         GameObject root = new GameObject(techName, typeof(RectTransform));
-        root.transform.SetParent(_researchPanel, false);
+        root.transform.SetParent(_researchList, false);
         VerticalLayoutGroup layout = root.AddComponent<VerticalLayoutGroup>();
         layout.childAlignment = TextAnchor.LowerCenter;
         layout.spacing = 4f;
@@ -461,14 +532,9 @@ public partial class Civilisation : MonoBehaviour
         layout.childForceExpandWidth = false;
         layout.childForceExpandHeight = false;
 
-        GameObject imageObject = new GameObject("Image", typeof(RectTransform));
-        imageObject.transform.SetParent(root.transform, false);
-        Image image = imageObject.AddComponent<Image>();
-        image.preserveAspect = true;
-        image.raycastTarget = false;
-        LayoutElement imageSize = imageObject.AddComponent<LayoutElement>();
-        imageSize.preferredWidth = 80f;
-        imageSize.preferredHeight = 80f;
+        // Turns while the picture is being made (ShowTech).
+        Image image = UiKit.Picture(root.transform, null, 80f);
+        ShowTech(image, techName);
 
         GameObject labelObject = new GameObject("Label", typeof(RectTransform));
         labelObject.transform.SetParent(root.transform, false);
@@ -482,7 +548,7 @@ public partial class Civilisation : MonoBehaviour
         labelSize.preferredWidth = 90f;
         labelSize.preferredHeight = 36f;
 
-        return new ResearchItem { root = root, image = image, label = label };
+        return new ResearchItem { root = root, label = label };
     }
 
     private void UpdateResearchPanel()
@@ -502,10 +568,6 @@ public partial class Civilisation : MonoBehaviour
                 item = CreateResearchItem(tech.name);
                 _researchItems[tech.name] = item;
             }
-            // Until its image is generated, the slot stays a faint placeholder.
-            bool hasImage = TryGetOwnTechSprite(tech.name, out Sprite sprite);
-            item.image.sprite = sprite;
-            item.image.color = hasImage ? Color.white : new Color(1f, 1f, 1f, 0.15f);
             item.label.text = tech.name + "\n" + Mathf.Max(0, Mathf.CeilToInt(tech.time)) + " years";
         }
 
@@ -525,7 +587,6 @@ public partial class Civilisation : MonoBehaviour
     private class ResearchItem
     {
         public GameObject root;
-        public Image image;
         public TextMeshProUGUI label;
     }
 
@@ -567,6 +628,7 @@ public partial class Civilisation : MonoBehaviour
         string style = CurrentStyle;
         string fallbackPrompt = _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases, _currentValues,
             parentImages.Count > 0, style);
+        PendingPictures.Begin(TechImageGenerator.ImagePath(gameObject.name, tech.name));
         // Run on the Player: civilisations get deactivated while another one is open, which would stop the coroutine.
         Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages, style,
             _currentValues));
@@ -577,7 +639,9 @@ public partial class Civilisation : MonoBehaviour
     {
         string techName = tech.name;
         string prompt = fallbackPrompt;
-        yield return _storyInterpreter.Interpret(context, story =>
+        // Already told when only the picture was missing from a loaded game.
+        if (string.IsNullOrEmpty(tech.story))
+            yield return _storyInterpreter.Interpret(context, story =>
         {
             if (story == null)
                 return;
@@ -606,6 +670,23 @@ public partial class Civilisation : MonoBehaviour
             // Refreshes every civilisation's lists and research row, and the word keeper's next popup.
             TechImageLibrary.SetLatestSprite(techName, sprite);
         }, _imageGenerator.LeaningTint(values));
+        PendingPictures.End(path);
+    }
+
+    /// <summary>
+    /// The game was left while the pictures of some technologies were being made: asks for them again (their
+    /// story too, if it wasn't told yet).
+    /// </summary>
+    private IEnumerator PaintMissingTechs()
+    {
+        // Once every people has its name and place, which the story tells.
+        yield return new WaitForSecondsRealtime(2f);
+        if (this == null)
+            yield break;
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
+            if (tech.useable && tech.dependances.Count > 0 && !string.IsNullOrEmpty(tech.imagePhrase) &&
+                !TryGetOwnTechSprite(tech.name, out _))
+                RequestTechImage(tech, tech.dependances, tech.imagePhrase, new List<string>(tech.imagePhrase.Split(' ')));
     }
 
     /// <summary>
@@ -760,6 +841,7 @@ public partial class Civilisation : MonoBehaviour
         _social.value = _currentValues.y;
         _science.value = _currentValues.z;
         _conquest.value = _currentValues.w;
+        EndSilence();
         _trustIndice.value = ComputeNextTrustIndice();
         tmpObject = Vector4.zero;
         tmpSubject = Vector4.zero;
@@ -1097,21 +1179,26 @@ public partial class Civilisation : MonoBehaviour
         StoryInterpreter.Context context = BuildStoryContext(techName, wordName);
         context.history.Add("the word \"" + wordName + "\" was born from the sentence \"" +
                             string.Join(" ", sentence) + "\"");
-        string style = CurrentStyle;
+        string style = CurrentStyle, path = WordImagePath(wordName);
+        PendingPictures.Begin(path);
         Dictionary<string, string> scenes = null;
         yield return _storyInterpreter.DescribeWords(context, new List<string> { wordName }, written => scenes = written);
         if (this == null)
+        {
+            PendingPictures.End(path);
             yield break;
+        }
 
         string prompt = scenes.TryGetValue(wordName, out string scene)
             ? _imageGenerator.BuildScenePrompt(scene, style)
             : _imageGenerator.BuildCivWordPrompt(wordName, techName, style);
         yield return _imageGenerator.Generate(wordName + " of " + context.civilisation, prompt, images,
-            WordImagePath(wordName), texture =>
+            path, texture =>
             {
                 if (this != null)
                     _wordSprites[wordName] = TechImageLibrary.ToSprite(texture);
             });
+        PendingPictures.End(path);
     }
 
     /// <summary>The word keeper's image of a new word, over the shared images of the sentence's words.</summary>
@@ -1125,9 +1212,11 @@ public partial class Civilisation : MonoBehaviour
                 images.Add(sprite);
         }
         string path = Path.Combine(TechImageGenerator.ImageFolder("_sentences"), wordName + ".png");
+        PendingPictures.Begin(PendingPictures.WordKey(wordName));
         yield return _imageGenerator.Generate(wordName + " (shared)",
             _imageGenerator.BuildCivWordPrompt(wordName, techName, null), images, path,
             texture => TechImageLibrary.SetWordSprite(wordName, TechImageLibrary.ToSprite(texture, true)));
+        PendingPictures.End(PendingPictures.WordKey(wordName));
     }
 
     /// <summary>
@@ -1190,7 +1279,7 @@ public partial class Civilisation : MonoBehaviour
                                     Mathf.Max(_currentValues.z, _currentValues.w)) -
                                 Mathf.Min(Mathf.Min(_currentValues.x, _currentValues.y),
                                     Mathf.Min(_currentValues.z, _currentValues.w)));
-        return Mathf.Clamp(balance + data.trustBonus - data.clash, 0f, 100f);
+        return AfterNeglect(Mathf.Clamp(balance + data.trustBonus - data.clash, 0f, 100f));
     }
 
     // ---------------------------------------------------------------- Lands
@@ -1431,19 +1520,6 @@ public partial class Civilisation : MonoBehaviour
         Notifications.Instance.AddText(DisplayName + " : new word " + next.name);
     }
 
-
-    private void OnApplicationQuit()
-    {
-        if (Player.Instance.autosave && !Player.Instance.debug)
-        {
-            File.WriteAllText(Player.SavePath(gameObject.name), JsonUtility.ToJson(data));
-            PlayerPrefs.SetFloat("religion" + gameObject.name, _currentValues.x);
-            PlayerPrefs.SetFloat("science" + gameObject.name, _currentValues.z);
-            PlayerPrefs.SetFloat("social" + gameObject.name, _currentValues.y);
-            PlayerPrefs.SetFloat("conquest" + gameObject.name, _currentValues.w);
-            PlayerPrefs.Save();
-        }
-    }
 
     // Update is called once per frame
     void Update()

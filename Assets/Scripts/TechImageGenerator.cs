@@ -22,6 +22,11 @@ public class TechImageGenerator
     [Tooltip("When off, or when the generation server can't be reached, the shared images from Resources are used.")]
     public bool enabled = true;
 
+    [Tooltip("The first techs' pictures and their words' come with the game (Resources/SharedPictures). Untick after " +
+             "changing the style to have the server paint them again (in the player's TechImages/_start and _words " +
+             "folders); to ship those, copy them there under the tech's or word's name.")]
+    public bool useBuiltInPictures = true;
+
     [Header("Prompt")]
     [TextArea] public string styleDescription =
         "a stylised hand-painted picture, recognisable subjects drawn with simplified shapes, bold colours " +
@@ -303,25 +308,24 @@ public class TechImageGenerator
     }
 
     /// <summary>
-    /// Loads or generates the shared images: first the starting techs (no dependencies),
-    /// then every word, those of the starting techs first since they can be used right away.
-    /// </summary>
-    /// <summary>
     /// Shared images of the starting techs and of the words the player already knows: the starting techs' words,
     /// plus, in a loaded game, the words found before. Other words get their images when they are discovered
-    /// (Civilisation.PaintNewWordEverywhere), not before.
+    /// (Civilisation.PaintLearnedWord), not before. Those that come with the game aren't made.
     /// </summary>
     public IEnumerator GenerateSharedImages(List<JsonParser.Technos> techs, ICollection<string> knownWords = null)
     {
         if (!enabled)
             yield break;
 
+        List<SharedJob> jobs = new List<SharedJob>();
         foreach (JsonParser.Technos tech in techs)
         {
             if (tech.dependances.Count > 0)
                 continue;
             string techName = tech.name;
-            yield return LoadOrGenerate("_start", techName, BuildStartPrompt(tech),
+            if (useBuiltInPictures && TechImageLibrary.BuiltInTech(techName) != null)
+                continue;
+            AddJob(jobs, "_start", techName, BuildStartPrompt(tech), PendingPictures.StartKey(techName),
                 sprite => TechImageLibrary.SetStartSprite(techName, sprite));
         }
 
@@ -340,6 +344,8 @@ public class TechImageGenerator
                 bool known = startingTech || (knownWords != null && knownWords.Contains(wordName));
                 if (!known || !done.Add(wordName))
                     continue;
+                if (startingTech && useBuiltInPictures && TechImageLibrary.BuiltInWord(wordName) != null)
+                    continue;
                 // A word found in an earlier session keeps the image painted when it was discovered.
                 string discovered = Path.Combine(ImageFolder("_sentences"), wordName + ".png");
                 if (!startingTech && TryLoad(discovered, out Texture2D found))
@@ -347,15 +353,37 @@ public class TechImageGenerator
                     TechImageLibrary.SetWordSprite(wordName, TechImageLibrary.ToSprite(found, true));
                     continue;
                 }
-                yield return LoadOrGenerate("_words", wordName, BuildWordPrompt(wordName, tech.name),
+                AddJob(jobs, "_words", wordName, BuildWordPrompt(wordName, tech.name), PendingPictures.WordKey(wordName),
                     sprite => TechImageLibrary.SetWordSprite(wordName, sprite));
             }
         }
+
+        foreach (SharedJob job in jobs)
+        {
+            yield return LoadOrGenerate(job);
+            PendingPictures.End(job.key);
+        }
     }
 
-    private IEnumerator LoadOrGenerate(string folder, string name, string prompt, Action<Sprite> onSprite)
+    private class SharedJob
     {
-        string path = SharedImagePath(folder, name, prompt);
+        public string name, prompt, path, key;
+        public Action<Sprite> onSprite;
+    }
+
+    /// <summary>Queues a shared image; it counts as being made from now on, unless it already was.</summary>
+    private void AddJob(List<SharedJob> jobs, string folder, string name, string prompt, string key, Action<Sprite> onSprite)
+    {
+        SharedJob job = new SharedJob { name = name, prompt = prompt, key = key, onSprite = onSprite };
+        job.path = SharedImagePath(folder, name, prompt);
+        jobs.Add(job);
+        PendingPictures.Begin(key);
+    }
+
+    private IEnumerator LoadOrGenerate(SharedJob job)
+    {
+        string path = job.path, name = job.name;
+        Action<Sprite> onSprite = job.onSprite;
         if (TryLoad(path, out Texture2D current))
         {
             onSprite(TechImageLibrary.ToSprite(current, true));
@@ -367,7 +395,7 @@ public class TechImageGenerator
         if (previous.Count > 0 && TryLoad(previous[0], out Texture2D old))
             onSprite(TechImageLibrary.ToSprite(old, true));
 
-        yield return Generate(name, prompt, new List<Sprite>(), path, texture =>
+        yield return Generate(name, job.prompt, new List<Sprite>(), path, texture =>
         {
             onSprite(TechImageLibrary.ToSprite(texture, true));
             foreach (string file in previous)
@@ -513,6 +541,7 @@ public class TechImageGenerator
 
                 // The server waits for Forge itself; only an unreachable server is retried here.
                 bool notUpYet = request.result == UnityWebRequest.Result.ConnectionError;
+                PendingPictures.ServerAnswered(!notUpYet);
                 if (!notUpYet || Time.realtimeSinceStartup >= giveUpTime)
                 {
                     reply.ok = request.result == UnityWebRequest.Result.Success;

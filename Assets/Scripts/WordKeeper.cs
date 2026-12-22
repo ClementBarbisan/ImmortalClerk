@@ -149,27 +149,21 @@ public class WordKeeper : MonoBehaviour
 
         // Outside debug mode the sentence shows only the words' images.
         subject.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentSubject.name : "";
-        Sprite subjectSprite = _civ.GetWordSprite(_currentSubject.name);
-        if (subjectSprite != null)
-            subject.GetComponentInChildren<Image>().sprite = subjectSprite;
+        _civ.ShowWord(subject.GetComponentInChildren<Image>(), _currentSubject.name);
         GameObject verb = Instantiate(_prefabTechno, _posVerb.position, Quaternion.identity, _posVerb);
         Word.PlaceCaption(verb);
         verb.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentVerb.name : "";
         verb.transform.localPosition = Vector3.zero;
         verb.transform.localScale = Vector3.one;
 
-        Sprite verbSprite = _civ.GetWordSprite(_currentVerb.name);
-        if (verbSprite != null)
-            verb.GetComponentInChildren<Image>().sprite = verbSprite;
+        _civ.ShowWord(verb.GetComponentInChildren<Image>(), _currentVerb.name);
         GameObject obj = Instantiate(_prefabTechno, _posObject.position, Quaternion.identity, _posObject);
         Word.PlaceCaption(obj);
         obj.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _currentObject.name : "";
         obj.transform.localPosition = Vector3.zero;
         obj.transform.localScale = Vector3.one;
 
-        Sprite objectSprite = _civ.GetWordSprite(_currentObject.name);
-        if (objectSprite != null)
-            obj.GetComponentInChildren<Image>().sprite = objectSprite;
+        _civ.ShowWord(obj.GetComponentInChildren<Image>(), _currentObject.name);
         for (int i = 0; i < _data.TechnologyTree.Count; i++)
         {
             if (!_data.TechnologyTree[i].learned)
@@ -251,9 +245,7 @@ public class WordKeeper : MonoBehaviour
             });
             go.GetComponentInChildren<TextMeshProUGUI>().text = Player.Instance.debug ? _data.TechnologyTree[i].name : "";
             // The latest image any civilisation generated for this tech, else its starting image.
-            Sprite techSprite = _civ.GetTechSprite(_data.TechnologyTree[i].name);
-            if (techSprite != null)
-                go.GetComponentInChildren<Image>().sprite = techSprite;
+            _civ.ShowTech(go.GetComponentInChildren<Image>(), _data.TechnologyTree[i].name);
         }
     }
 

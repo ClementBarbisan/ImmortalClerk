@@ -21,6 +21,9 @@ public class CivilisationSpawner : MonoBehaviour
             map = _background.AddComponent<BiomeMap>();
         Random.InitState(seed);
         map.seed = seed;
+        // A saved game keeps its world's shape, whatever the window is now.
+        GameSave.State saved = GameSave.Loaded;
+        map.savedAspect = saved != null ? saved.aspect : 0f;
         map.Generate();
         // The lands each civilisation holds, shown over the map.
         if (map.GetComponent<Territory>() == null)
@@ -29,14 +32,16 @@ public class CivilisationSpawner : MonoBehaviour
         if (map.GetComponent<Diplomacy>() == null)
             map.gameObject.AddComponent<Diplomacy>();
         // One more people once the stars were reached (Beyond the Sky achievement).
-        int count = _maxCiv + (Achievements.Has(Achievements.Stars) ? 1 : 0);
+        int count = saved != null ? saved.peoples.Count : _maxCiv + (Achievements.Has(Achievements.Stars) ? 1 : 0);
         var spots = map.PickSettlements(count, _margin, _minDistance);
         // The first peoples are the same for a seed, with or without the one more.
         Random.InitState(seed + 1);
 
         for (int i = 0; i < count; i++)
         {
+            GameSave.Next = saved?.peoples.Find(x => x.name == i.ToString());
             Civilisation civ = Instantiate(_civilisation, transform);
+            GameSave.Next = null;
             civ.name = i.ToString();
             // On its spot of the map, the whole button kept on screen (also if the window changes).
             KeepOnScreen.PlaceAt((RectTransform)civ.OpenButton.transform, map.WorldPoint(spots[i]));

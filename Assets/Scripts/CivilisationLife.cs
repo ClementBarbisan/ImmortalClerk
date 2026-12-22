@@ -29,6 +29,15 @@ public partial class Civilisation
     [Tooltip("Years for one point of lost trust to come back.")]
     [SerializeField] private int _yearsPerClashPoint = 3;
 
+    [Header("Neglect")]
+    [Tooltip("Years without a sentence from you before their trust starts to fade (patient peoples wait longer).")]
+    [SerializeField] private int _neglectAfter = 30;
+    [Tooltip("Trust lost each year after that, and the most that silence can take.")]
+    [SerializeField] private float _neglectPerYear = 0.5f;
+    [SerializeField] private float _maxNeglect = 40f;
+    [Tooltip("Part of that lost trust a sentence gives back at once; the rest returns one point a year.")]
+    [SerializeField, Range(0f, 1f)] private float _neglectForgiven = 0.5f;
+
     [Header("Disasters")]
     [Tooltip("Years before the first disaster or wonder, and between two, min and max.")]
     [SerializeField] private Vector2Int _firstDisaster = new Vector2Int(35, 70);
@@ -178,6 +187,7 @@ public partial class Civilisation
         ConceptsPull(Concepts.Of(data));
         // Wars, alliances and lands may have pushed a leaning past a level since last year.
         UpdateValueEvents();
+        UpdateNeglect(year);
         UpdateWish(year);
         UpdateDisasters(year);
         // Twice as often with the Peacemaker achievement.
@@ -194,6 +204,46 @@ public partial class Civilisation
             data.clash = Mathf.Max(0f, data.clash - 1f);
             _trustIndice.value = ComputeNextTrustIndice();
         }
+    }
+
+    // ---------------------------------------------------------------- Neglect
+
+    /// <summary>Silence never takes trust under this: they must still open their door (see RefusesUnder).</summary>
+    private const float NeglectFloor = 15f;
+
+    /// <summary>The trust left once the player's silence is counted.</summary>
+    private float AfterNeglect(float trust)
+    {
+        return trust <= NeglectFloor ? trust : Mathf.Max(NeglectFloor, trust - data.neglect);
+    }
+
+    /// <summary>A people the player leaves alone too long trusts them less each year, until they speak again.</summary>
+    private void UpdateNeglect(int year)
+    {
+        float before = data.neglect;
+        if (year - data.lastSpokenYear > Mathf.Max(1, _neglectAfter + Nature.patience))
+            data.neglect = Mathf.Min(_maxNeglect, data.neglect + _neglectPerYear);
+        else
+            data.neglect = Mathf.Max(0f, data.neglect - 1f);
+        if (Mathf.Approximately(before, data.neglect))
+            return;
+        _trustIndice.value = ComputeNextTrustIndice();
+        // Told once for each silence: when it starts to cost trust.
+        if (before <= 0f && data.neglect > 0f)
+        {
+            Notify(DisplayName + " : they haven't heard from you for " + (year - data.lastSpokenYear) +
+                   " years - their trust is fading.");
+            _journal?.Add("wish", "A long silence",
+                "You had not spoken to them for " + (year - data.lastSpokenYear) + " years. " +
+                "Their trust in you fades a little each year, until you speak to them again.");
+        }
+    }
+
+    /// <summary>The player told them a sentence: the silence is over and partly forgiven.</summary>
+    private void EndSilence()
+    {
+        data.lastSpokenYear = Player.Instance.turn;
+        data.neglect *= 1f - _neglectForgiven;
     }
 
     private static Civilisation[] AllCivilisations()
@@ -552,6 +602,7 @@ public partial class Civilisation
                 return false;
         data.secondChance = true;
         data.clash = 0f;
+        data.neglect = 0f;
         for (int i = 0; i < 4; i++)
             _currentValues[i] = Mathf.Clamp(_currentValues[i], 20f, 80f);
         _religion.value = _currentValues.x;

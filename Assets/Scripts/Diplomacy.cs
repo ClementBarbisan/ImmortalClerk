@@ -57,12 +57,26 @@ public class Diplomacy : MonoBehaviour
     {
         Instance = this;
         _territory = GetComponent<Territory>();
+        GameSave.State saved = GameSave.Loaded;
+        if (saved != null)
+            for (int i = 0; i < saved.wars.Count && i < saved.warYears.Count; i++)
+                _warStarted[saved.wars[i]] = saved.warYears[i];
     }
 
     private void OnDestroy()
     {
         if (Instance == this)
             Instance = null;
+    }
+
+    /// <summary>Writes when each war began (who is at war is in each people's own data).</summary>
+    public void Save(GameSave.State state)
+    {
+        foreach (KeyValuePair<string, int> war in _warStarted)
+        {
+            state.wars.Add(war.Key);
+            state.warYears.Add(war.Value);
+        }
     }
 
     // ---------------------------------------------------------------- Relations

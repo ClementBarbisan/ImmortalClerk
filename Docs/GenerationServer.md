@@ -125,6 +125,25 @@ When nothing is set, the game looks for a server on its own computer (`http://12
 
 Keep your key private. Anyone who has it can use the host's GPU in your name.
 
+### The browser (WebGL) version
+
+A browser only lets a page call the server if the server accepts the page's address:
+
+- A page served from your own computer (`http://localhost:...` or `http://127.0.0.1:...`) is always accepted.
+- For a game published on a site, the host adds the site's address to `server_config.json` and restarts the
+  server: `"web_origins": ["https://clerk.example.org"]`. Use the scheme and host only (and the port, if it isn't
+  the usual one), without a path.
+
+Two things differ from the desktop version:
+
+- **Settings are built in.** There's no file next to the game and no command line, so set the address in
+  `Assets/Resources/generationServer.json` before building. A key put there can be read by anyone who opens the
+  page: use a separate key, which you can remove.
+- **The certificate must be a public one.** Browsers can't pin a fingerprint and refuse the installer's
+  self-signed certificate. A page served over `https` also can't call a plain `http` server, except one on the
+  player's own computer. Give the server a certificate from a public authority in `"tls"`, or put it behind a proxy
+  that has one.
+
 ### When it doesn't work
 
 The game's log (`Player.log`, or the Console in the Editor) explains what went wrong:
@@ -135,6 +154,7 @@ The game's log (`Player.log`, or the Console in the Editor) explains what went w
 | `Too many wrong keys from this address (HTTP 403)` | Too many wrong keys were sent from your address. Wait 15 minutes, then try with the right key. |
 | `Too many requests for this key (HTTP 429)` / `Too many ... requests waiting` | You hit your limit. The game catches up by itself, so wait a little. |
 | `The server's certificate isn't the expected one` | The fingerprint doesn't match. Either it was mistyped, the host made a new certificate, or something between you and the server is posing as it. Ask the host. |
+| `This web page's address isn't in "web_origins"`, or "blocked by CORS policy" in the browser's console | The host must add the site's address to `"web_origins"` and restart the server. |
 | `Cannot connect to destination host` / timeout | The server is off, the port isn't forwarded, or the address is wrong. |
 | `... isn't HTTPS` warning | The address starts with `http://`, so your key would cross the internet unencrypted. Use `https://`. |
 
@@ -154,6 +174,8 @@ What protects the server when it's on the internet:
   the game is given its SHA-256 fingerprint and refuses any server whose certificate doesn't match, so nobody
   can pose as your server or read the traffic. Without a fingerprint, an `https` server must have a certificate
   from a public authority.
+- **Web pages.** A page in a browser can only use the server from an address in `"web_origins"`, or from the
+  computer it runs on. Other sites are refused, even on a server without keys.
 - **Blocking.** An address that sends 10 wrong keys within 10 minutes is refused for 15 minutes.
 - **Limits per key.**
   - At most 96 pictures and 24 stories waiting at once, and 240 requests a minute.
@@ -237,6 +259,16 @@ already taken, it writes that to `server.log` and exits.
 The installer has its own startup task, with the same name, which runs the server with a console window. Use
 one or the other on a given computer.
 
+### Which pictures the game asks for
+
+The pictures of the first technologies (general, farming, written, oral) and of their words are the same for every
+people. They ship with the game, in `Assets/Resources/SharedPictures/Techs` and `Words`, and are never asked of the
+server. Everything discovered later is painted by the server; its card shows a turning wreath until it arrives.
+
+After changing the pictures' style, untick **Use Built In Pictures** on the Civilisation prefab's image generator
+and play once: the server paints them again in the player's `TechImages/_start` and `_words` folders. To ship the
+new ones, copy them over the old ones under the same names (without the `_1a2b3c4d` ending), then tick it again.
+
 ### How the game finds the server
 
 `GenerationServer.cs` reads its settings in this order. A later source overrides an earlier one, value by value:
@@ -298,7 +330,7 @@ Returns `{"content": "<the model's answer>"}`.
 | --- | --- |
 | 400 | The request is malformed. |
 | 401 | The key is wrong or missing. |
-| 403 | The address is blocked. |
+| 403 | The address is blocked, or the web page's address isn't accepted. |
 | 404 | Unknown path. |
 | 413 | The body is too large. |
 | 429 | A limit was reached. |
@@ -317,6 +349,7 @@ file as the first argument: `python generation_server.py other.json`.
 | `port` | 8790 | Port. |
 | `keys` | `[]` | Accepted keys. `key` (a single string) is still read, for older files. |
 | `tls` | none | `{"cert": "cert.pem", "key": "key.pem"}`, paths relative to the server's folder: HTTPS only. |
+| `web_origins` | `[]` | Addresses of the sites that serve the browser version. Pages from localhost are always accepted. |
 | `limits.max_connections` | 64 | Connections at once. Past it, new ones are dropped. |
 | `limits.queued_images_per_key` | 96 | Pictures waiting per key. |
 | `limits.queued_stories_per_key` | 24 | Stories waiting per key. |

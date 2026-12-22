@@ -23,13 +23,14 @@ public class Player : MonoBehaviour
     [SerializeField] private GameObject _prefabWordKeeper;
     [SerializeField] private Transform _parent;
     public bool debug;
-    [Tooltip("Saves the game when quitting and continues it at the next launch. Off: every game starts new.")]
-    public bool autosave = false;
+    [Tooltip("Seconds between two saves of the game (it is also saved when the game is left).")]
+    [Min(1f)] public float autosaveSeconds = 10f;
+    private float _nextSave;
 
     [Header("Word keepers (in years: 1 year = 1 second)")]
     [Tooltip("Years before the first word keeper of a new game, min and max (both included).")]
     public Vector2Int firstKeeperDelay = new Vector2Int(0, 4);
-    [Tooltip("Years before the first word keeper after loading a saved game (autosave on), min and max (both included).")]
+    [Tooltip("Years before the first word keeper after loading a saved game, min and max (both included).")]
     public Vector2Int loadedKeeperDelay = new Vector2Int(20, 29);
     [Tooltip("Years between the end of a word keeper and the next one, min and max (both included).")]
     public Vector2Int keeperInterval = new Vector2Int(10, 19);
@@ -86,6 +87,13 @@ public class Player : MonoBehaviour
         year.fontSizeMax = 36f;
     }
 
+    private void OnDestroy()
+    {
+        // The pictures asked for this game stop with it; the next one asks for the shared ones it misses.
+        PendingPictures.Clear();
+        TechImageLibrary.StartImagesRequested = false;
+    }
+
     private void Awake()
     {
         // hit = new RaycastHit2D();
@@ -99,7 +107,7 @@ public class Player : MonoBehaviour
         PlaceYear(_turnText);
         if (PlayerPrefs.HasKey("debug"))
             debug = bool.Parse(PlayerPrefs.GetString("debug"));
-        if (!LoadsSave(gameObject.name))
+        if (GameSave.Loaded == null)
         {
             data = JsonParser.Instance.GetData();
             for (int i = 0; i < data.TechnologyTree.Count; i++)
@@ -141,32 +149,57 @@ public class Player : MonoBehaviour
         }
         else
         {
-            if (PlayerPrefs.HasKey("year"))
-                _turns = PlayerPrefs.GetInt("year");
-            data = JsonParser.Instance.UpdateToCurrentTree(
-                JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(SavePath(gameObject.name))));
+            // The year is already played: it doesn't come again.
+            _turns = turn = GameSave.Loaded.year;
+            _turnText.text = "Year " + turn;
+            data = JsonParser.Instance.UpdateToCurrentTree(GameSave.Loaded.player);
             // lastTurn isn't saved: count the first delay from the loaded year, not from year 0.
             lastTurn = (int)_turns;
             _turnPast = RandomYears(loadedKeeperDelay);
         }
     }
 
-    /// <summary>Where an object's save file is (the player's, or a civilisation's by its name).</summary>
-    public static string SavePath(string objectName)
+    /// <summary>Writes the game in progress, to continue it later.</summary>
+    private void SaveGame()
     {
-        return Application.persistentDataPath + "/" + objectName + ".save";
+        _nextSave = Time.unscaledTime + autosaveSeconds;
+        // Nothing to keep before the lands are shared out, or once the game ended.
+        if (_ended || _civilisations == null || Territory.Instance == null || !Territory.Instance.Ready)
+            return;
+        GameSave.State state = new GameSave.State
+        {
+            year = turn,
+            seed = Seed,
+            aspect = BiomeMap.Instance.Aspect,
+            player = data
+        };
+        List<Civilisation> civs = new List<Civilisation>(_civilisations);
+        civs.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+        foreach (Civilisation civ in civs)
+            state.peoples.Add(new GameSave.People { name = civ.name, values = civ.Values, data = civ.data });
+        Territory.Instance.Save(state);
+        if (Diplomacy.Instance != null)
+            Diplomacy.Instance.Save(state);
+        GameSave.Write(state);
     }
 
-    /// <summary>True when this launch continues a saved game for that object: autosave on, no debug, a save exists.</summary>
-    public bool LoadsSave(string objectName)
+    // A browser doesn't say when its tab closes, but the game loses the focus (or is paused) first.
+    private void OnApplicationFocus(bool focus)
     {
-        return autosave && !debug && File.Exists(SavePath(objectName));
+        if (!focus)
+            SaveGame();
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused)
+            SaveGame();
     }
 
     // Start is called before the first frame update
     void Start()
     {
-        Seed = ChooseSeed();
+        Seed = GameSave.Loaded != null ? GameSave.Loaded.seed : ChooseSeed();
         FindObjectOfType<CivilisationSpawner>().SpawnCivilisations(Seed);
         _civilisations = FindObjectsOfType<Civilisation>();
         BuildSpeedBox();
@@ -288,9 +321,7 @@ public class Player : MonoBehaviour
         _ended = true;
         Debug.Log("[Endings] Year " + turn + ": " + GameSummary.Title + ".");
         PlayerPrefs.DeleteAll();
-        File.Delete(SavePath(gameObject.name));
-        foreach (Civilisation civ in _civilisations)
-            File.Delete(SavePath(civ.gameObject.name));
+        GameSave.Delete();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + (won ? 1 : 2));
     }
 
@@ -503,17 +534,14 @@ public class Player : MonoBehaviour
 
     private void OnApplicationQuit()
     {
-        if (autosave && !debug)
-        {
-            File.WriteAllText(SavePath(gameObject.name), JsonUtility.ToJson(data));
-            PlayerPrefs.SetInt("year", turn);
-            PlayerPrefs.Save();
-        }
+        SaveGame();
     }
 
     void Update()
     {
         _turns += Time.deltaTime * Speed;
+        if (Time.unscaledTime >= _nextSave)
+            SaveGame();
         if (turn != (int)(_turns))
         {
             turn = (int)(_turns);

@@ -53,6 +53,12 @@ public class BiomeMap : MonoBehaviour
 
     // ---------------------------------------------------------------- Generation
 
+    /// <summary>The map's width over its height, fixed when the world is made: it shapes the land.</summary>
+    public float Aspect { get; private set; }
+
+    /// <summary>The Aspect of a saved world, or 0 for the window's.</summary>
+    [System.NonSerialized] public float savedAspect;
+
     /// <summary>Makes a new world and shows it on this object (a RawImage is added if it has none).</summary>
     public void Generate()
     {
@@ -67,6 +73,9 @@ public class BiomeMap : MonoBehaviour
         float aspect = rect.width > 1f && rect.height > 1f
             ? rect.width / rect.height
             : (float)Screen.width / Mathf.Max(1, Screen.height);
+        if (savedAspect > 0f)
+            aspect = savedAspect;
+        Aspect = aspect;
         _width = resolution;
         _height = Mathf.Max(16, Mathf.RoundToInt(resolution / Mathf.Max(0.1f, aspect)));
         _biomes = new Biome[_width, _height];
