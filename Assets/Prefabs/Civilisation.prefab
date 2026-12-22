@@ -3226,6 +3226,31 @@ MonoBehaviour:
     journal: []
     civName: 
     activeEvents: []
+    lastEraYear: 0
+    eraValues: {x: 0, y: 0, z: 0, w: 0}
+    trustBonus: 0
+    allies: []
+    enemies: []
+    wish: 
+    wishYear: 0
+    nextWishYear: 0
+    extraWords: 0
+    heardWords: []
+    clash: 0
+    lastSpokenYear: 0
+    neglect: 0
+    hints: []
+    lastDisasterYear: 0
+    nextDisasterYear: 0
+    recentDisasters: []
+    fallenYear: 0
+    omen: 
+    secondChance: 0
+    faith: 
+    conqueredBy: 
+    unheardSince: 0
+    peaceSince: 0
+    ashesYears: 0
   _resultPanel: {fileID: 1551630493659497989}
   _religion: {fileID: 1287387965}
   _social: {fileID: 334066412}
@@ -3268,6 +3293,7 @@ MonoBehaviour:
   done: 0
   _imageGenerator:
     enabled: 1
+    useBuiltInPictures: 1
     styleDescription: a stylised hand-painted picture, recognisable subjects drawn
       with simplified shapes, bold colours and visible brush strokes, a few symbolic
       touches, no text or letters
@@ -3276,8 +3302,18 @@ MonoBehaviour:
     socialStyle: crowds, festivals and shared villages
     scienceStyle: instruments, measurements and precise diagrams
     conquestStyle: weapons, banners and fortifications
+    religionVisual: golden light, a temple, halos and sacred symbols
+    socialVisual: a lively crowd together, garlands, lanterns and green gardens
+    scienceVisual: brass instruments, geometric diagrams and cool blue light
+    conquestVisual: armed soldiers, crimson banners and fortress walls
+    religionColour: {r: 0.95, g: 0.74, b: 0.25, a: 1}
+    socialColour: {r: 0.45, g: 0.72, b: 0.35, a: 1}
+    scienceColour: {r: 0.25, g: 0.52, b: 0.85, a: 1}
+    conquestColour: {r: 0.75, g: 0.13, b: 0.12, a: 1}
+    leaningTint: {x: 0.1, y: 0.6}
     sharedImageTag: sd_turbo.safetensors
     imageSize: 512
+    blendSize: 256
     denoisingStrength: 0.6
     targetSeconds: 20
     timeoutSeconds: 600
@@ -3287,6 +3323,38 @@ MonoBehaviour:
     temperature: 0.9
     timeoutSeconds: 180
     serverStartupWaitSeconds: 120
+  _valueImpact: 2.5
+  _yearsPerAge: 60
+  _ageShift: 15
+  _minYearsPerAge: 20
+  _yearsBetweenWishes: {x: 30, y: 60}
+  _wishPatience: 45
+  _wishTrust: 8
+  _heardMemory: 15
+  _foreignBelow: 25
+  _clashRise: 4
+  _clashTrust: 6
+  _yearsPerClashPoint: 3
+  _neglectAfter: 45
+  _neglectPerYear: 0.5
+  _maxNeglect: 40
+  _neglectForgiven: 0.5
+  _firstDisaster: {x: 35, y: 70}
+  _yearsBetweenDisasters: {x: 45, y: 90}
+  _yearsPerAllyWord: 25
+  _conquestWordChance: 0.35
+  _swayLimits: {x: 15, y: 80}
+  _warShift: {x: 0, y: -4, z: 0, w: 6}
+  _peaceShift: {x: 0, y: 4, z: 0, w: -5}
+  _allianceShift: {x: 0, y: 5, z: 2, w: -3}
+  _expeditionShift: {x: 0, y: 1, z: 3, w: 0}
+  _ruinsShift: {x: 3, y: 0, z: 3, w: 0}
+  _landConqueredShift: {x: 0, y: -1, z: 0, w: 1}
+  _landConqueredLossShift: {x: 1, y: 0, z: 0, w: 1}
+  _landConvertedShift: {x: 1, y: 0, z: 0, w: 0}
+  _landConvertedLossShift: {x: -1, y: 1, z: 0, w: 0}
+  _eventShift: 5
+  _glideSpeed: 5
 --- !u!1 &2156361468693461841
 GameObject:
   m_ObjectHideFlags: 0

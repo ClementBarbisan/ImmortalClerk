@@ -81,8 +81,8 @@ public class StartMenu : MonoBehaviour
         RectTransform rect = (RectTransform)go.transform;
         rect.SetParent(canvas, false);
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 1f);
-        rect.sizeDelta = new Vector2(420f, 310f);
-        rect.anchoredPosition = new Vector2(0f, -36f);
+        rect.sizeDelta = new Vector2(394f, 296f);
+        rect.anchoredPosition = new Vector2(0f, -34f);
         Image image = go.GetComponent<Image>();
         image.sprite = logo;
         image.preserveAspect = true;
