@@ -40,7 +40,132 @@ public partial class Civilisation
     [Tooltip("Chance that conquering a land takes one of its people's words.")]
     [SerializeField, Range(0f, 1f)] private float _conquestWordChance = 0.35f;
 
+    [Header("Events move the leanings (religion, social, science, conquest)")]
+    [Tooltip("These events never push a leaning under or over these: only words and disasters can go further.")]
+    [SerializeField] private Vector2 _swayLimits = new Vector2(15f, 80f);
+    [SerializeField] private Vector4 _warShift = new Vector4(0f, -4f, 0f, 6f);
+    [SerializeField] private Vector4 _peaceShift = new Vector4(0f, 4f, 0f, -5f);
+    [SerializeField] private Vector4 _allianceShift = new Vector4(0f, 5f, 2f, -3f);
+    [SerializeField] private Vector4 _expeditionShift = new Vector4(0f, 1f, 3f, 0f);
+    [SerializeField] private Vector4 _ruinsShift = new Vector4(3f, 0f, 3f, 0f);
+    [Tooltip("For each land taken from another people, and for the people that loses it (at most every Territory turn).")]
+    [SerializeField] private Vector4 _landConqueredShift = new Vector4(0f, -1f, 0f, 1f);
+    [SerializeField] private Vector4 _landConqueredLossShift = new Vector4(1f, 0f, 0f, 1f);
+    [SerializeField] private Vector4 _landConvertedShift = new Vector4(1f, 0f, 0f, 0f);
+    [SerializeField] private Vector4 _landConvertedLossShift = new Vector4(-1f, 1f, 0f, 0f);
+    [Tooltip("What Dogma, the Age of Reason... take from the leaning they silence (given back when they end).")]
+    [SerializeField] private float _eventShift = 5f;
+    [Tooltip("How fast the sliders glide to their new place after an event, in points per second.")]
+    [SerializeField] private float _glideSpeed = 5f;
+
+    private bool _swayed;
     private float _clashYears;
+
+    public enum Encounter { War, Peace, Alliance, Expedition, Ruins }
+
+    /// <summary>An event of Diplomacy moves the leanings. Returns how, for the journal (null if nothing moved).</summary>
+    public string Sway(Encounter encounter)
+    {
+        return Sway(encounter == Encounter.War ? _warShift
+            : encounter == Encounter.Peace ? _peaceShift
+            : encounter == Encounter.Alliance ? _allianceShift
+            : encounter == Encounter.Ruins ? _ruinsShift : _expeditionShift);
+    }
+
+    private string Sway(Vector4 shift)
+    {
+        if (done)
+            return null;
+        Vector4 before = _currentValues;
+        for (int i = 0; i < 4; i++)
+        {
+            // Towards the limit at most; a leaning already past it stays where it is.
+            if (shift[i] > 0f)
+                _currentValues[i] = Mathf.Max(before[i], Mathf.Min(before[i] + shift[i], _swayLimits.y));
+            else if (shift[i] < 0f)
+                _currentValues[i] = Mathf.Min(before[i], Mathf.Max(before[i] + shift[i], _swayLimits.x));
+        }
+        _swayed = true;
+        _trustIndice.value = ComputeNextTrustIndice();
+        return CivilisationJournal.DescribeShift(before, _currentValues);
+    }
+
+    /// <summary>What the ideas they discovered (greed, altruism...) do to their decisions.</summary>
+    public Concepts.Nature Nature => Concepts.Sum(Concepts.Of(data));
+
+    /// <summary>Their conquest and their social life as they weigh on a decision, their ideas included.</summary>
+    public float Warlike => _currentValues.w + Nature.war;
+    public float Friendly => _currentValues.y + Nature.friendship;
+
+    /// <summary>A concept was just discovered: it moves their leanings, and they are told apart by it.</summary>
+    private void TakeConcept(string tech)
+    {
+        Concepts.Concept concept = Concepts.Find(tech);
+        if (concept == null)
+            return;
+        string moved = Sway(concept.lean);
+        Notify(DisplayName + " : " + concept.id + " takes hold. They " + concept.text + "." + Moved(moved));
+        _journal?.Add("event", "The age of " + concept.id, concept.origin + " From now on they " + concept.text + "." +
+                                                           MovedSentence(moved));
+        Debug.Log("[Concepts] " + DisplayName + ": " + concept.id + Moved(moved) + ".");
+    }
+
+    /// <summary>Each year the concepts pull the leanings a little further their way, within Concepts.PullLimits.</summary>
+    private void ConceptsPull(List<Concepts.Concept> concepts)
+    {
+        if (concepts.Count == 0)
+            return;
+        Vector4 pull = Vector4.zero;
+        foreach (Concepts.Concept c in concepts)
+            pull += c.lean * (Concepts.PullPerCentury / 100f);
+        for (int i = 0; i < 4; i++)
+        {
+            float value = _currentValues[i];
+            if (pull[i] > 0f)
+                _currentValues[i] = Mathf.Max(value, Mathf.Min(value + pull[i], Concepts.PullLimits.y));
+            else if (pull[i] < 0f)
+                _currentValues[i] = Mathf.Min(value, Mathf.Max(value + pull[i], Concepts.PullLimits.x));
+        }
+        _trustIndice.value = ComputeNextTrustIndice();
+    }
+
+    private static Vector4 GaugeShift(int gauge, float amount)
+    {
+        Vector4 shift = Vector4.zero;
+        if (gauge >= 0)
+            shift[gauge] = amount;
+        return shift;
+    }
+
+    /// <summary>How the leanings moved, after a notification.</summary>
+    public static string Moved(string shift)
+    {
+        return string.IsNullOrEmpty(shift) ? "" : " (" + shift + ")";
+    }
+
+    /// <summary>How the leanings moved, after a journal entry.</summary>
+    public static string MovedSentence(string shift)
+    {
+        return string.IsNullOrEmpty(shift) ? "" : " Their leanings moved: " + shift + ".";
+    }
+
+    /// <summary>After an event the sliders glide to their new place, green when they rise and red when they fall.</summary>
+    private void GlideSliders()
+    {
+        UnityEngine.UI.Slider[] sliders = { _religion, _social, _science, _conquest };
+        bool arrived = true;
+        for (int i = 0; i < 4; i++)
+        {
+            float target = Mathf.Clamp(_currentValues[i], sliders[i].minValue, sliders[i].maxValue);
+            float gap = target - sliders[i].value;
+            sliders[i].colors = Mathf.Abs(gap) < 0.05f ? _normalColors : gap > 0f ? _aboveColors : _beneathColors;
+            sliders[i].value = Mathf.MoveTowards(sliders[i].value, target, _glideSpeed * Time.deltaTime);
+            if (Mathf.Abs(target - sliders[i].value) >= 0.05f)
+                arrived = false;
+        }
+        if (arrived)
+            _swayed = false;
+    }
 
     // ---------------------------------------------------------------- Every year
 
@@ -50,9 +175,14 @@ public partial class Civilisation
         if (done || Player.Instance == null)
             return;
         int year = Player.Instance.turn;
+        ConceptsPull(Concepts.Of(data));
+        // Wars, alliances and lands may have pushed a leaning past a level since last year.
+        UpdateValueEvents();
         UpdateWish(year);
         UpdateDisasters(year);
-        if (year > 0 && _yearsPerAllyWord > 0 && year % _yearsPerAllyWord == 0 && data.allies != null)
+        // Twice as often with the Peacemaker achievement.
+        int allyYears = Achievements.Has(Achievements.Friends) ? Mathf.Max(1, _yearsPerAllyWord / 2) : _yearsPerAllyWord;
+        if (year > 0 && allyYears > 0 && year % allyYears == 0 && data.allies != null)
         {
             foreach (Civilisation ally in AllCivilisations())
                 if (ally != this && !ally.done && Diplomacy.AreAllies(this, ally))
@@ -83,7 +213,8 @@ public partial class Civilisation
         Wishes.Wish wish = CurrentWish;
         if (wish != null)
         {
-            if (year - data.wishYear < _wishPatience)
+            if (year - data.wishYear < _wishPatience + Nature.patience +
+                (Achievements.Has(Achievements.Listener) ? 20 : 0))
                 return;
             // Unanswered: they stop asking, a little disappointed.
             data.wish = "";
@@ -130,6 +261,7 @@ public partial class Civilisation
         if (wish == null || !Wishes.Answers(wish, sentenceTechs, before, _currentValues))
             return;
         data.wish = "";
+        Achievements.Add(Achievements.Listener);
         data.extraWords++;
         data.nextWishYear = Player.Instance.turn + RandomRange(_yearsBetweenWishes);
         data.clash = Mathf.Max(0f, data.clash - _wishTrust);
@@ -152,6 +284,9 @@ public partial class Civilisation
         foreach (string heard in data.heardWords)
             if (heard == word)
                 count++;
+        // Heard once more before they tire of it, with the Orator achievement.
+        if (Achievements.Has(Achievements.Orator))
+            count--;
         return count <= 1 ? 1f : count == 2 ? 0.6f : 0.35f;
     }
 
@@ -223,9 +358,35 @@ public partial class Civilisation
             return;
         }
         if (year < data.nextDisasterYear)
+        {
+            if (string.IsNullOrEmpty(data.omen) && data.nextDisasterYear - year <= OmenYears &&
+                Achievements.Has(Achievements.Shield))
+                ShowOmen(year);
             return;
+        }
         data.nextDisasterYear = year + RandomRange(_yearsBetweenDisasters);
-        Strike(Disasters.All[Random.Range(0, Disasters.All.Count)], year);
+        Disasters.Disaster disaster = Disasters.All.Find(d => d.id == data.omen) ??
+                                      Disasters.All[Random.Range(0, Disasters.All.Count)];
+        data.omen = "";
+        Strike(disaster, year);
+    }
+
+    private const int OmenYears = 20;
+
+    /// <summary>Chooses what will strike next and announces it (the Forewarned achievement).</summary>
+    private void ShowOmen(int year)
+    {
+        Disasters.Disaster next = Disasters.All[Random.Range(0, Disasters.All.Count)];
+        data.omen = next.id;
+        string protector = Disasters.Protector(next, data);
+        string help = protector != null
+            ? "Their " + protector + " will serve them well."
+            : (next.wonder ? "They would make the most of it with " : "They would be protected by ") +
+              string.Join(" or ", next.protectors) + ".";
+        int years = data.nextDisasterYear - year;
+        Notify(DisplayName + " : omens of " + next.title + " in " + years + " years. " + help);
+        _journal?.Add("omen", "Omens of " + next.title,
+            "The signs announce it in about " + years + " years. " + help);
     }
 
     private void Strike(Disasters.Disaster disaster, int year)
@@ -233,9 +394,14 @@ public partial class Civilisation
         data.lastDisasterYear = year;
         string protector = Disasters.Protector(disaster, data);
         bool spared = protector != null;
+        if (spared)
+            Achievements.Add(Achievements.Shield);
         string text = spared ? string.Format(disaster.spared, protector) : disaster.struck;
+        Vector4 before = _currentValues;
         _currentValues += spared ? disaster.sparedShift : disaster.struckShift;
         _currentValues = Vector4.Max(Vector4.zero, Vector4.Min(_currentValues, Vector4.one * 100f));
+        _swayed = true;
+        string moved = CivilisationJournal.DescribeShift(before, _currentValues);
         if (!spared && !disaster.wonder)
         {
             if (disaster.losesLand && Territory.Instance != null && Territory.Instance.LoseLand(this))
@@ -259,8 +425,9 @@ public partial class Civilisation
             data.recentDisasters = new List<string>();
         data.recentDisasters.Add(disaster.title + (spared ? " (weathered thanks to " + protector + ")" : ""));
 
-        Notify(DisplayName + " : " + disaster.title + (spared ? " - " + protector + " saved them." : "!"));
-        _journal?.Add(disaster.wonder ? "wonder" : "disaster", disaster.title, text, spared ? protector : null);
+        Notify(DisplayName + " : " + disaster.title + (spared ? " - " + protector + " saved them." : "!") + Moved(moved));
+        _journal?.Add(disaster.wonder ? "wonder" : "disaster", disaster.title, text + MovedSentence(moved),
+            spared ? protector : null);
         Sfx.Play(disaster.wonder || spared ? Sfx.Kind.Chime : Sfx.Kind.Rumble);
         Debug.Log("[Disasters] " + DisplayName + ", year " + year + ": " + disaster.title +
                   (spared ? " (spared by " + protector + ")" : ""));
@@ -348,7 +515,7 @@ public partial class Civilisation
     /// <summary>Ends the civilisation if trust or a leaning went too far.</summary>
     private void CheckCollapse()
     {
-        if (done)
+        if (done || Forgiven())
             return;
         if (_trustIndice.value < 2f)
             CloseCiv("trust");
@@ -360,6 +527,109 @@ public partial class Civilisation
             CloseCiv("science");
         else if (_currentValues.w >= 100f || _currentValues.w <= 2f)
             CloseCiv("conquest");
+    }
+
+    private bool AboutToLeave()
+    {
+        if (_trustIndice.value < 2f)
+            return true;
+        for (int i = 0; i < 4; i++)
+            if (_currentValues[i] >= 100f || _currentValues[i] <= 2f)
+                return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The second chance (What Silence Teaches achievement): once a game, a people about to turn away stays,
+    /// its extreme leanings eased and its grudges forgotten.
+    /// </summary>
+    private bool Forgiven()
+    {
+        if (!Achievements.Has(Achievements.Mourner) || !AboutToLeave())
+            return false;
+        foreach (Civilisation civ in AllCivilisations())
+            if (civ.data.secondChance)
+                return false;
+        data.secondChance = true;
+        data.clash = 0f;
+        for (int i = 0; i < 4; i++)
+            _currentValues[i] = Mathf.Clamp(_currentValues[i], 20f, 80f);
+        _religion.value = _currentValues.x;
+        _social.value = _currentValues.y;
+        _science.value = _currentValues.z;
+        _conquest.value = _currentValues.w;
+        _trustIndice.value = ComputeNextTrustIndice();
+        Notify(DisplayName + " : they were about to turn away, but give you a second chance.");
+        _journal?.Add("wish", "A second chance",
+            "They were about to turn away from you. Instead they forgave, and their leanings eased. " +
+            "It won't happen again.");
+        Sfx.Play(Sfx.Kind.Chime);
+        return true;
+    }
+
+    // ---------------------------------------------------------------- Conquered or converted
+
+    /// <summary>Under this trust a people refuses to be spoken to.</summary>
+    public const float RefusesUnder = 10f;
+
+    /// <summary>True when they still live but no longer let the player speak to them.</summary>
+    public bool RefusesToListen => !done && _trustIndice.value < RefusesUnder;
+
+    /// <summary>The living people whose faith this one follows, or null when it follows its own.</summary>
+    public Civilisation FaithLeader
+    {
+        get
+        {
+            if (string.IsNullOrEmpty(data.faith))
+                return null;
+            foreach (Civilisation civ in AllCivilisations())
+                if (civ.name == data.faith)
+                    return civ.done ? null : civ;
+            return null;
+        }
+    }
+
+    private static string PeopleName(string objectName)
+    {
+        foreach (Civilisation civ in AllCivilisations())
+            if (civ.name == objectName)
+                return civ.DisplayName;
+        return "enemy";
+    }
+
+    /// <summary>Their last city was taken: this civilisation is no more.</summary>
+    public void FallTo(Civilisation conqueror)
+    {
+        if (done)
+            return;
+        data.conqueredBy = conqueror.name;
+        Notify(conqueror.DisplayName + " takes the last city of " + DisplayName + ": they are no more.");
+        conqueror.Chronicle("conquest", "The fall of " + DisplayName,
+            "They took the last city of the " + DisplayName + " people, who are no more.");
+        Debug.Log("[Lands] " + conqueror.DisplayName + " takes the last city of " + DisplayName + ".");
+        Sfx.Play(Sfx.Kind.War);
+        CloseCiv("conquered");
+    }
+
+    /// <summary>They take another people's faith. They live on, but no longer spread a faith of their own.</summary>
+    public void ConvertTo(Civilisation leader)
+    {
+        if (done || FaithLeader == leader)
+            return;
+        data.faith = leader.name;
+        string moved = Sway(new Vector4(5f, 0f, 0f, 0f));
+        // Those who followed them follow the new faith too.
+        foreach (Civilisation civ in AllCivilisations())
+            if (civ != leader && civ != this && !civ.done && civ.data.faith == name)
+                civ.data.faith = leader.name;
+        Notify(DisplayName + " takes the faith of " + leader.DisplayName + "." + Moved(moved));
+        _journal?.Add("conversion", "The faith of " + leader.DisplayName,
+            "They gave up their old beliefs and took the faith of the " + leader.DisplayName + " people." +
+            MovedSentence(moved));
+        leader.Chronicle("conversion", "The conversion of " + DisplayName,
+            "The " + DisplayName + " people took their faith.");
+        Debug.Log("[Lands] " + DisplayName + " takes the faith of " + leader.DisplayName + ".");
+        Sfx.Play(Sfx.Kind.Chime);
     }
 
     // ---------------------------------------------------------------- Scores and summaries
@@ -391,6 +661,27 @@ public partial class Civilisation
             if (data.journal[i].kind == "era")
                 return data.journal[i].title;
         return null;
+    }
+
+    /// <summary>The file of the picture of their latest discovery, or null.</summary>
+    public string LatestDiscoveryFile()
+    {
+        if (data.journal != null)
+            for (int i = data.journal.Count - 1; i >= 0; i--)
+                if (data.journal[i].kind == "discovery" && !string.IsNullOrEmpty(data.journal[i].tech))
+                    return TechImageFile(data.journal[i].tech);
+        return null;
+    }
+
+    /// <summary>What became of them, for the score screen: conquered, converted, or null.</summary>
+    public string Fate()
+    {
+        if (!string.IsNullOrEmpty(data.conqueredBy))
+            return "conquered by " + PeopleName(data.conqueredBy) + " in year " + data.fallenYear;
+        if (done)
+            return "fell in year " + data.fallenYear;
+        Civilisation leader = FaithLeader;
+        return leader != null ? "follows the faith of " + leader.DisplayName : null;
     }
 
     /// <summary>The picture of their latest discovery (for an age's chapter card), or null.</summary>
@@ -436,7 +727,6 @@ public partial class Civilisation
         if (Notifications.Instance == null)
             return;
         Notifications.Instance.gameObject.SetActive(true);
-        Notifications.Instance.TimeVisible += 2.5f;
         Notifications.Instance.AddText(text);
     }
 

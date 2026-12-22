@@ -35,6 +35,22 @@ public class TechImageGenerator
     public string scienceStyle = "instruments, measurements and precise diagrams";
     public string conquestStyle = "weapons, banners and fortifications";
 
+    [Header("Leanings in the pictures")]
+    [Tooltip("What each leaning puts in a new technology's picture: the strongest one always shows, the second " +
+             "when it is nearly as strong.")]
+    public string religionVisual = "golden light, a temple, halos and sacred symbols";
+    public string socialVisual = "a lively crowd together, garlands, lanterns and green gardens";
+    public string scienceVisual = "brass instruments, geometric diagrams and cool blue light";
+    public string conquestVisual = "armed soldiers, crimson banners and fortress walls";
+    [Tooltip("The colour each leaning gives the picture.")]
+    public Color religionColour = new Color(0.95f, 0.74f, 0.25f);
+    public Color socialColour = new Color(0.45f, 0.72f, 0.35f);
+    public Color scienceColour = new Color(0.25f, 0.52f, 0.85f);
+    public Color conquestColour = new Color(0.75f, 0.13f, 0.12f);
+    [Tooltip("How much the strongest leaning colours the picture: when it is weak (30 or less), and when it is " +
+             "very strong (80 or more). 0 leaves the colours alone.")]
+    public Vector2 leaningTint = new Vector2(0.1f, 0.6f);
+
     [Header("Generation")]
     [Tooltip("Part of the shared images' names: change it (for example to the server's new model) to make new " +
              "ones instead of loading those already made.")]
@@ -81,7 +97,8 @@ public class TechImageGenerator
         prompt.Append(". ");
         if (parentPhrases.Count > 0)
             prompt.Append("It grew out of ").Append(string.Join(" and ", parentPhrases)).Append(". ");
-        prompt.Append(DescribeLeanings(civValues));
+        prompt.Append(DescribeLeanings(civValues)).Append(' ');
+        prompt.Append(VisualLeanings(civValues));
         prompt.Append(PainterSentence(painterStyle)).Append(' ');
         prompt.Append("Style: ").Append(styleDescription).Append('.');
         return prompt.ToString();
@@ -89,14 +106,17 @@ public class TechImageGenerator
 
     /// <summary>
     /// Image prompt from the chronicler's description of the scene, in the shared style, optionally with
-    /// a painter style and the sentence that led to it.
+    /// a painter style, the sentence that led to it and the civilisation's leanings (VisualLeanings).
     /// </summary>
-    public string BuildScenePrompt(string scene, string painterStyle = null, string sentence = null)
+    public string BuildScenePrompt(string scene, string painterStyle = null, string sentence = null,
+        string leanings = null)
     {
         string fromSentence = string.IsNullOrWhiteSpace(sentence)
             ? ""
             : " It shows \"" + sentence.Trim() + "\".";
-        return scene.Trim() + fromSentence + PainterSentence(painterStyle) + " Style: " + styleDescription + ".";
+        // The leanings come before the style: the model listens most to what comes first.
+        string withLeanings = string.IsNullOrEmpty(leanings) ? "" : " " + leanings;
+        return scene.Trim() + fromSentence + withLeanings + PainterSentence(painterStyle) + " Style: " + styleDescription + ".";
     }
 
     /// <summary>
@@ -210,6 +230,43 @@ public class TechImageGenerator
         if (traits.Count > 1)
             sentence += ", and also " + traits[1].Value;
         return sentence + ".";
+    }
+
+    /// <summary>What the leanings put in a picture: the strongest one, and the second if it is close behind.</summary>
+    public string VisualLeanings(Vector4 values)
+    {
+        string[] visuals = { religionVisual, socialVisual, scienceVisual, conquestVisual };
+        int first = 0;
+        for (int i = 1; i < 4; i++)
+            if (values[i] > values[first])
+                first = i;
+        int second = -1;
+        for (int i = 0; i < 4; i++)
+            if (i != first && (second < 0 || values[i] > values[second]))
+                second = i;
+        string text = (values[first] >= 60f ? "The whole scene is filled with " : "Around it, ") + visuals[first];
+        if (values[second] >= 40f && values[first] - values[second] <= 10f)
+            text += ", with " + visuals[second];
+        return text + ".";
+    }
+
+    /// <summary>The colour the leanings give a picture; its alpha is how strongly.</summary>
+    public Color LeaningTint(Vector4 values)
+    {
+        Color[] colours = { religionColour, socialColour, scienceColour, conquestColour };
+        float strongest = Mathf.Max(Mathf.Max(values.x, values.y), Mathf.Max(values.z, values.w));
+        Color mix = Color.clear;
+        float total = 0f;
+        for (int i = 0; i < 4; i++)
+        {
+            // The strongest leanings rule the mix.
+            float weight = Mathf.Pow(Mathf.Clamp01(values[i] / Mathf.Max(1f, strongest)), 8f);
+            mix += colours[i] * weight;
+            total += weight;
+        }
+        mix /= Mathf.Max(0.001f, total);
+        mix.a = Mathf.Lerp(leaningTint.x, leaningTint.y, Mathf.InverseLerp(30f, 80f, strongest));
+        return mix;
     }
 
     private string BuildStartPrompt(JsonParser.Technos tech)
@@ -352,10 +409,11 @@ public class TechImageGenerator
 
     /// <summary>
     /// Asks the generation server for an image, saves it to outputPath and passes it to onDone.
-    /// With parent images it sends their blend for img2img, otherwise it's txt2img.
+    /// With parent images it sends their blend for img2img (coloured by tint, as strongly as its alpha),
+    /// otherwise it's txt2img.
     /// </summary>
     public IEnumerator Generate(string label, string prompt, List<Sprite> parents, string outputPath,
-        Action<Texture2D> onDone)
+        Action<Texture2D> onDone, Color tint = default)
     {
         float giveUpTime = Time.realtimeSinceStartup + serverStartupWaitSeconds;
         ImageRequest body = new ImageRequest
@@ -364,7 +422,7 @@ public class TechImageGenerator
             prompt = prompt,
             width = imageSize,
             height = imageSize,
-            init_image = parents.Count > 0 ? BlendToBase64(parents) : "",
+            init_image = parents.Count > 0 ? BlendToBase64(parents, tint) : "",
             denoising_strength = denoisingStrength
         };
 
@@ -477,7 +535,7 @@ public class TechImageGenerator
     // ---------------------------------------------------------------- Images
 
     /// <summary>Averages the parent images (drawn over white) into one PNG, base64 encoded.</summary>
-    private string BlendToBase64(List<Sprite> parents)
+    private string BlendToBase64(List<Sprite> parents, Color tint)
     {
         Color[] sum = new Color[imageSize * imageSize];
         foreach (Sprite parent in parents)
@@ -492,7 +550,16 @@ public class TechImageGenerator
             Object.Destroy(copy);
         }
         for (int i = 0; i < sum.Length; i++)
+        {
             sum[i] /= parents.Count;
+            if (tint.a <= 0f)
+                continue;
+            // Coloured by the leanings, its lights and shadows kept.
+            float light = 0.25f + 1.1f * sum[i].grayscale;
+            Color coloured = new Color(tint.r * light, tint.g * light, tint.b * light, 1f);
+            sum[i] = Color.Lerp(sum[i], coloured, tint.a);
+            sum[i].a = 1f;
+        }
 
         Texture2D blend = new Texture2D(imageSize, imageSize, TextureFormat.RGBA32, false);
         blend.SetPixels(sum);

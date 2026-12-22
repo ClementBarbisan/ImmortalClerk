@@ -476,6 +476,8 @@ MonoBehaviour:
     nextDisasterYear: 0
     recentDisasters: []
     fallenYear: 0
+    omen: 
+    secondChance: 0
   turn: 0
   _prefabWordKeeper: {fileID: 6797882220972824072, guid: f963f762af685694f8c01f9f0330e7fe,
     type: 3}
@@ -549,12 +551,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 64577dc74adfb4544af305533aea5ad9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  TimeVisible: 0
+  secondsPerMessage: 5
   _text: {fileID: 4190403908849106337, guid: 8c358762394f7ab419f030031f2b10b7, type: 3}
   textColor: {r: 0, g: 0, b: 0, a: 1}
   fontSize: 20
   padding: {x: 16, y: 12}
   spacing: 6
+  borderMargin: {x: 60, y: 70}
+  logHeight: 340
 --- !u!114 &1263358406
 MonoBehaviour:
   m_ObjectHideFlags: 0

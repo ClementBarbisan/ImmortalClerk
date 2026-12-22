@@ -85,6 +85,8 @@ public class CivilisationJournal : MonoBehaviour
             BuildWindow();
         _window.SetActive(true);
         _window.transform.SetAsLastSibling();
+        // Over the log's messages, under the chapter cards.
+        UiKit.OnTop(_window, 40);
         _title.text = "Journal of " + _civ.DisplayName;
         BuildEntries();
     }
@@ -209,10 +211,10 @@ public class CivilisationJournal : MonoBehaviour
         RectTransform closeRect = (RectTransform)close.transform;
         closeRect.SetParent(windowRect, false);
         closeRect.anchorMin = closeRect.anchorMax = new Vector2(1f, 1f);
-        closeRect.sizeDelta = new Vector2(110f, 38f);
-        closeRect.anchoredPosition = new Vector2(-100f, -54f);
+        closeRect.sizeDelta = new Vector2(38f, 38f);
+        closeRect.anchoredPosition = new Vector2(-66f, -54f);
         close.GetComponent<Button>().onClick.AddListener(Close);
-        TextMeshProUGUI closeLabel = AddText(closeRect, "Label", "Close", 18f, TextAlignmentOptions.Center);
+        TextMeshProUGUI closeLabel = AddText(closeRect, "Label", "X", 20f, TextAlignmentOptions.Center);
         Stretch(closeLabel.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
         // The entries scroll inside the parchment, clear of its gold border.

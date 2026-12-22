@@ -6,6 +6,7 @@ using UnityEngine.UI;
 /// Expeditions, alliances and wars. A civilisation that knows how to cross the sea (navigation, its ships)
 /// or the sky (aeronautic) sends an expedition to another civilisation every so often; what comes of it
 /// follows its leanings:
+/// - its ideas weigh on each choice (Concepts): greed and pride towards war, altruism and hope towards alliances;
 /// - a high conquest declares war;
 /// - a high social life, or close values, offers an alliance, which the other accepts unless it is warlike;
 /// - otherwise the explorers just meet the other people.
@@ -97,21 +98,26 @@ public class Diplomacy : MonoBehaviour
         _warStarted[Key(a, b)] = Year;
         Notifications.Instance.AddText(a.DisplayName + " declares war on " + b.DisplayName + "!");
         Sfx.Play(Sfx.Kind.War);
-        a.Chronicle("war", "War with " + b.DisplayName, why);
+        a.Chronicle("war", "War with " + b.DisplayName,
+            why + Civilisation.MovedSentence(a.Sway(Civilisation.Encounter.War)));
         b.Chronicle("war", "War with " + a.DisplayName,
-            "The " + a.DisplayName + " people declared war on them.");
+            "The " + a.DisplayName + " people declared war on them." +
+            Civilisation.MovedSentence(b.Sway(Civilisation.Encounter.War)));
         Debug.Log("[Diplomacy] " + a.DisplayName + " declares war on " + b.DisplayName + ".");
     }
 
     private void MakeAlliance(Civilisation a, Civilisation b)
     {
         SetRelation(a, b, true);
+        Achievements.Add(Achievements.Friends);
         Notifications.Instance.AddText(a.DisplayName + " and " + b.DisplayName + " become allies.");
         a.Chronicle("alliance", "Alliance with " + b.DisplayName,
             "Their expedition reached the " + b.DisplayName + " people, who accepted their friendship. " +
-            "Allies never take each other's lands.");
+            "Allies never take each other's lands." +
+            Civilisation.MovedSentence(a.Sway(Civilisation.Encounter.Alliance)));
         b.Chronicle("alliance", "Alliance with " + a.DisplayName,
-            "An expedition of the " + a.DisplayName + " people came in friendship, and they became allies.");
+            "An expedition of the " + a.DisplayName + " people came in friendship, and they became allies." +
+            Civilisation.MovedSentence(b.Sway(Civilisation.Encounter.Alliance)));
         Debug.Log("[Diplomacy] " + a.DisplayName + " and " + b.DisplayName + " become allies.");
     }
 
@@ -122,8 +128,10 @@ public class Diplomacy : MonoBehaviour
         _warStarted.Remove(Key(a, b));
         Notifications.Instance.AddText(a.DisplayName + " and " + b.DisplayName + " make peace.");
         string text = "After years of war, neither people wanted to fight any longer.";
-        a.Chronicle("peace", "Peace with " + b.DisplayName, text);
-        b.Chronicle("peace", "Peace with " + a.DisplayName, text);
+        a.Chronicle("peace", "Peace with " + b.DisplayName,
+            text + Civilisation.MovedSentence(a.Sway(Civilisation.Encounter.Peace)));
+        b.Chronicle("peace", "Peace with " + a.DisplayName,
+            text + Civilisation.MovedSentence(b.Sway(Civilisation.Encounter.Peace)));
         Debug.Log("[Diplomacy] " + a.DisplayName + " and " + b.DisplayName + " make peace.");
     }
 
@@ -192,7 +200,8 @@ public class Diplomacy : MonoBehaviour
             }
             if (Year < next)
                 continue;
-            _nextExpedition[civ] = Year + Random.Range(yearsBetweenExpeditions.x, yearsBetweenExpeditions.y + 1);
+            _nextExpedition[civ] = Year + Mathf.Max(1, Mathf.RoundToInt(
+                Random.Range(yearsBetweenExpeditions.x, yearsBetweenExpeditions.y + 1) * civ.Nature.travelYears));
             Launch(civ, civs);
         }
         EndWars(civs);
@@ -228,6 +237,8 @@ public class Diplomacy : MonoBehaviour
 
     private void MoveExpeditions()
     {
+        if (Player.Instance != null && Player.Instance.Paused)
+            return;
         for (int i = _travelling.Count - 1; i >= 0; i--)
         {
             Expedition e = _travelling[i];
@@ -260,12 +271,13 @@ public class Diplomacy : MonoBehaviour
         if (to.done)
         {
             Notifications.Instance.AddText(from.DisplayName + " explores the ruins of " + to.DisplayName + ".");
+            from.Sway(Civilisation.Encounter.Ruins);
             from.ExploreRuins(to);
             return;
         }
         Vector4 mine = from.Values, theirs = to.Values;
         float high = _territory.highValue;
-        if (mine.w >= high && mine.w >= mine.y)
+        if (from.Warlike >= high && from.Warlike >= from.Friendly)
         {
             if (!AtWar(from, to))
                 DeclareWar(from, to, AreAllies(from, to)
@@ -277,9 +289,10 @@ public class Diplomacy : MonoBehaviour
             return;
         float gap = Mathf.Abs(mine.x - theirs.x) + Mathf.Abs(mine.y - theirs.y) +
                     Mathf.Abs(mine.z - theirs.z) + Mathf.Abs(mine.w - theirs.w);
-        if (mine.y >= friendlySocial || gap <= closeValues)
+        // A people that shuns others isn't drawn to them by likeness alone.
+        if (from.Friendly >= friendlySocial || gap - from.Nature.friendship * 2f <= closeValues)
         {
-            if (theirs.w < high)
+            if (to.Warlike < high && to.Nature.friendship > -20f)
             {
                 MakeAlliance(from, to);
             }
@@ -287,15 +300,17 @@ public class Diplomacy : MonoBehaviour
             {
                 Notifications.Instance.AddText(to.DisplayName + " turns away the envoys of " + from.DisplayName + ".");
                 from.Chronicle("expedition", "Envoys turned away",
-                    "Their expedition offered friendship to the " + to.DisplayName + " people, a warlike people " +
-                    "who sent the envoys back.");
+                    "Their expedition offered friendship to the " + to.DisplayName + " people, " +
+                    (to.Warlike >= high ? "a warlike people " : "") + "who sent the envoys back.");
             }
             return;
         }
         from.Chronicle("expedition", "Expedition to " + to.DisplayName,
-            "Their explorers reached the " + to.DisplayName + " people and came back with stories of them.");
+            "Their explorers reached the " + to.DisplayName + " people and came back with stories of them." +
+            Civilisation.MovedSentence(from.Sway(Civilisation.Encounter.Expedition)));
         to.Chronicle("expedition", "Visitors from " + from.DisplayName,
-            "Explorers of the " + from.DisplayName + " people came to their shores.");
+            "Explorers of the " + from.DisplayName + " people came to their shores." +
+            Civilisation.MovedSentence(to.Sway(Civilisation.Encounter.Expedition)));
     }
 
     /// <summary>Wars end once they have lasted long enough and neither side is warlike any more.</summary>
@@ -311,7 +326,7 @@ public class Diplomacy : MonoBehaviour
                     continue;
                 if (!_warStarted.TryGetValue(Key(a, b), out int started))
                     _warStarted[Key(a, b)] = started = Year;
-                bool warlike = (!a.done && a.Values.w >= high) || (!b.done && b.Values.w >= high);
+                bool warlike = (!a.done && a.Warlike >= high) || (!b.done && b.Warlike >= high);
                 if (!warlike && Year - started >= minWarYears)
                     MakePeace(a, b);
             }

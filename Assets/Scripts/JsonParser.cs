@@ -66,6 +66,20 @@ public class JsonParser : MonoBehaviour
         public List<string> recentDisasters;
         /// <summary>The year the civilisation turned away (its ruins stay on the map), or 0.</summary>
         public int fallenYear;
+        /// <summary>The disaster announced for nextDisasterYear (Disasters id), or empty.</summary>
+        public string omen;
+        /// <summary>True once this civilisation used the game's second chance.</summary>
+        public bool secondChance;
+        /// <summary>The civilisation (object name) whose faith this one took, or empty: its own.</summary>
+        public string faith;
+        /// <summary>The civilisation (object name) that took this one's last city, or empty.</summary>
+        public string conqueredBy;
+        /// <summary>Endings, in the player's own data: the year no one listened any more, and the year all the
+        /// peoples became allied (0 when they aren't).</summary>
+        public int unheardSince;
+        public int peaceSince;
+        /// <summary>Years of world war added up; peaceful years take them back.</summary>
+        public int ashesYears;
     };
 
     /// <summary>One entry of a civilisation's journal.</summary>

@@ -17,6 +17,8 @@ public static class GameSummary
         public int discoveries, lands, allies, words, years;
         public bool fell;
         public string age;
+        /// <summary>What became of them (Civilisation.Fate), or null.</summary>
+        public string fate;
         public int Total => discoveries * 10 + lands * 3 + allies * 15 + words + years / 10;
     }
 
@@ -55,15 +57,82 @@ public static class GameSummary
         Text = string.Format(EndingTexts[value], winner.DisplayName) +
                (age != null ? " Their last age was remembered as " + age + "." : "");
         PicturePath = winner.TechImageFile("aerospatial");
+        Achievements.Add(Achievements.Stars);
     }
 
-    /// <summary>Every civilisation turned away.</summary>
+    /// <summary>One people conquered all the others.</summary>
+    public static void Conquest(Civilisation winner)
+    {
+        Capture();
+        Won = true;
+        Title = "One Crown";
+        Text = "The last free city opened its gates to the " + winner.DisplayName + " people. One banner flies over " +
+               "every land now, and only one people is left to hear your words.";
+        PicturePath = winner.LatestDiscoveryFile();
+    }
+
+    /// <summary>One people converted all the others.</summary>
+    public static void Faith(Civilisation winner)
+    {
+        Capture();
+        Won = true;
+        Title = "One Faith";
+        Text = "From shore to shore, the peoples pray as the " + winner.DisplayName + " people taught them. The wars " +
+               "of belief are over, and your words have become scripture.";
+        PicturePath = winner.LatestDiscoveryFile();
+    }
+
+    /// <summary>All the living peoples stayed allied long enough.</summary>
+    public static void Peace(int years)
+    {
+        Capture();
+        Won = true;
+        Title = "The Great Peace";
+        Text = "For " + years + " years no people raised a hand against another. The children no longer know the word " +
+               "for war, and nobody thinks of teaching it to them.";
+        PicturePath = null;
+    }
+
+    /// <summary>Together, the peoples discovered every technology.</summary>
+    public static void Library(string picturePath)
+    {
+        Capture();
+        Won = true;
+        Title = "The Library";
+        Text = "Every art and every science has been found by one people or another, and written down. The library " +
+               "is complete, and your words stand on its first shelf.";
+        PicturePath = picturePath;
+    }
+
+    /// <summary>Most of the world was at war for too long.</summary>
+    public static void Ashes()
+    {
+        Capture();
+        Won = false;
+        Title = "Ashes";
+        Text = "The war went on until no one remembered how it began. The fields burned, then the cities, and with " +
+               "them every page on which your words were written.";
+        PicturePath = null;
+    }
+
+    /// <summary>Every civilisation is gone.</summary>
     public static void Fail()
     {
         Capture();
         Won = false;
         Title = "Silence";
-        Text = "One after another, the peoples stopped listening. Their ruins keep the words you taught them.";
+        Text = "One after another, the peoples were lost. Their ruins keep the words you taught them.";
+        PicturePath = null;
+    }
+
+    /// <summary>The peoples live on, but none of them trusts the player enough to listen.</summary>
+    public static void Unheard()
+    {
+        Capture();
+        Won = false;
+        Title = "Unheard";
+        Text = "The peoples live on, but none of them trusts you any more. Your words fall on closed doors, and in " +
+               "time they forget that someone once spoke to them.";
         PicturePath = null;
     }
 
@@ -84,7 +153,8 @@ public static class GameSummary
                 words = civ.UsableWords().Count,
                 years = civ.data.fallenYear > 0 ? civ.data.fallenYear : year,
                 fell = civ.data.fallenYear > 0 || civ.done,
-                age = civ.LatestAge()
+                age = civ.LatestAge(),
+                fate = civ.Fate()
             });
         }
         Scores.Sort((a, b) => b.Total.CompareTo(a.Total));
@@ -122,7 +192,7 @@ public static class GameSummary
         {
             RectTransform row = UiKit.Row(content, 12f);
             RectTransform text = UiKit.Column(row, 2f);
-            UiKit.Text(text, "Name", "<b>" + score.name + "</b>" + (score.fell ? "  <i>(fell in year " + score.years + ")</i>" : "") +
+            UiKit.Text(text, "Name", "<b>" + score.name + "</b>" + (score.fate != null ? "  <i>(" + score.fate + ")</i>" : "") +
                                      (score.age != null ? "  - " + score.age : ""), 18f);
             UiKit.Text(text, "Numbers", score.discoveries + " discoveries, " + score.lands + " lands, " +
                                         score.allies + " allies, " + score.words + " words, " + score.years +
@@ -134,6 +204,14 @@ public static class GameSummary
         }
         UiKit.Text(content, "How", "<i>Score: 10 a discovery, 3 a land, 15 an ally, 1 a word, 1 every ten years.</i>",
             13f);
+
+        if (Achievements.EarnedThisGame.Count > 0)
+        {
+            UiKit.Rule(content);
+            UiKit.Text(content, "Earned", "<b><smallcaps>Achievements earned</smallcaps></b>", 22f);
+            foreach (Achievements.Achievement earned in Achievements.EarnedThisGame)
+                UiKit.Text(content, "Achievement", "<b>" + earned.title + "</b> - <i>unlocks " + earned.reward + "</i>", 16f);
+        }
 
         Button again = UiKit.MakeButton(content, "Play again", 18f, () =>
         {

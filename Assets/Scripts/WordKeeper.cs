@@ -214,7 +214,6 @@ public class WordKeeper : MonoBehaviour
                     }
 
                     Notifications.Instance.gameObject.SetActive(true);
-                    Notifications.Instance.TimeVisible += 2.5f;
                     // The word spreads to every civilisation; each paints it over its own images of the sentence.
                     int learned = Civilisation.SpreadWord(_currentWord.name, _result.name,
                         new List<string> { _currentSubject.name, _currentVerb.name, _currentObject.name }, _civ);
@@ -232,7 +231,6 @@ public class WordKeeper : MonoBehaviour
                 go.GetComponent<Button>().onClick.AddListener(delegate
                 {
                     Notifications.Instance.gameObject.SetActive(true);
-                    Notifications.Instance.TimeVisible += 2.5f;
                     Notifications.Instance.AddText("You didn't understand!");
                     Player.Instance.wordKeep = true;
                     Player.Instance.lastTurn = Player.Instance.turn;

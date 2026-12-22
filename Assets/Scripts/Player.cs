@@ -42,11 +42,12 @@ public class Player : MonoBehaviour
     private bool _open;
 
     [Header("Speed")]
-    [Tooltip("The speeds the speed button goes through, in years per second.")]
+    [Tooltip("The speeds of the one, two and three arrows buttons, in years per second.")]
     public float[] speeds = { 1f, 2f, 4f };
-    private int _speedIndex;
+    /// <summary>0: paused, 1 to 3: that many arrows.</summary>
+    private int _speedIndex = 1;
     private GameObject _speedBox;
-    private TextMeshProUGUI _speedLabel;
+    private readonly Image[] _speedIcons = new Image[4];
 
     /// <summary>The world's seed: the same seed makes the same map and the same peoples' names.</summary>
     public int Seed { get; private set; }
@@ -61,7 +62,9 @@ public class Player : MonoBehaviour
     public void AddTurn()
     {
         for (int i = 0; i < _civilisations.Length; i++)
-            _civilisations[i].AddTurn();
+            if (!_ended)
+                _civilisations[i].AddTurn();
+        CheckEndings();
         _turnText.text = "Year " + turn;
     }
 
@@ -87,6 +90,7 @@ public class Player : MonoBehaviour
     {
         // hit = new RaycastHit2D();
         Instance = this;
+        Achievements.EarnedThisGame.Clear();
         // A UI game doesn't need more; rendering uncapped heats the GPU that also generates the tech images.
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = 30;
@@ -169,7 +173,7 @@ public class Player : MonoBehaviour
     }
 
     /// <summary>
-    /// In the bottom-right corner of the map: a button that speeds the years up (x1, x2, x4), and the world's
+    /// In the bottom-right corner of the map: buttons to pause the years or speed them up, and the world's
     /// seed, to share. Hidden while a civilisation's window is open.
     /// </summary>
     private void BuildSpeedBox()
@@ -180,70 +184,277 @@ public class Player : MonoBehaviour
         _speedBox = new GameObject("Speed", typeof(RectTransform));
         RectTransform box = (RectTransform)_speedBox.transform;
         box.SetParent(canvas, false);
-        // In the bottom-right corner, inside the margin where no city is placed.
+        // In the bottom-right corner, where no city is placed (BiomeMap.PickSettlements).
         box.anchorMin = box.anchorMax = new Vector2(1f, 0f);
         box.pivot = new Vector2(1f, 0f);
-        box.sizeDelta = new Vector2(124f, 52f);
+        box.sizeDelta = new Vector2(336f, 58f);
         box.anchoredPosition = new Vector2(-44f, 30f);
         UiKit.OnTop(_speedBox, 50);
-        Button button = UiKit.MakeButton(box, "Speed x1", 14f, NextSpeed);
-        RectTransform buttonRect = (RectTransform)button.transform;
-        UiKit.Stretch(buttonRect, new Vector2(0f, 0.5f), Vector2.one, Vector2.zero, Vector2.zero);
-        _speedLabel = button.GetComponentInChildren<TextMeshProUGUI>();
+        // Pause, one, two and three arrows, from left to right.
+        for (int i = 0; i < _speedIcons.Length; i++)
+        {
+            int index = i;
+            _speedIcons[i] = UiKit.MakeIconButton(box, "Speed " + i, ArtNouveauPainter.SpeedIcon(i), () => ChooseSpeed(index));
+            RectTransform buttonRect = (RectTransform)_speedIcons[i].transform.parent;
+            buttonRect.anchorMin = buttonRect.anchorMax = buttonRect.pivot = new Vector2(1f, 1f);
+            buttonRect.sizeDelta = new Vector2(52f, 32f);
+            buttonRect.anchoredPosition = new Vector2(-(3 - i) * 55f, 0f);
+        }
+        ShowSpeed();
+        Button deeds = UiKit.MakeButton(box, "Achievements", 14f, Achievements.Open);
+        RectTransform deedsRect = (RectTransform)deeds.transform;
+        deedsRect.anchorMin = deedsRect.anchorMax = deedsRect.pivot = new Vector2(0f, 1f);
+        deedsRect.sizeDelta = new Vector2(112f, 32f);
         TextMeshProUGUI seed = UiKit.Text(box, "Seed", "World " + Seed, 12f, TextAlignmentOptions.Center);
         seed.color = Color.white;
-        UiKit.Stretch(seed.rectTransform, Vector2.zero, new Vector2(1f, 0.5f), Vector2.zero, Vector2.zero);
+        UiKit.Stretch(seed.rectTransform, new Vector2(0.4f, 0f), new Vector2(1f, 0.46f), Vector2.zero, Vector2.zero);
         Debug.Log("[Map] World seed " + Seed + ".");
     }
 
-    private void NextSpeed()
+    /// <summary>One of the speed buttons: 0 stops the years, 1 to 3 are the speeds.</summary>
+    private void ChooseSpeed(int index)
     {
-        _speedIndex = (_speedIndex + 1) % Mathf.Max(1, speeds.Length);
-        if (_speedLabel != null)
-            _speedLabel.text = "Speed x" + Speed;
+        _speedIndex = index;
+        ShowSpeed();
     }
 
-    private float Speed => speeds != null && speeds.Length > 0 ? speeds[Mathf.Clamp(_speedIndex, 0, speeds.Length - 1)] : 1f;
+    /// <summary>Lights the logo of the current speed.</summary>
+    private void ShowSpeed()
+    {
+        for (int i = 0; i < _speedIcons.Length; i++)
+        {
+            if (_speedIcons[i] == null)
+                continue;
+            Color color = i == _speedIndex ? ArtNouveauPainter.LightGold : ArtNouveauPainter.Ivory;
+            color.a = i == _speedIndex ? 1f : 0.85f;
+            _speedIcons[i].color = color;
+        }
+    }
 
+    private float Speed
+    {
+        get
+        {
+            if (_speedIndex == 0)
+                return 0f;
+            if (speeds == null || speeds.Length == 0)
+                return _speedIndex;
+            // The three arrows go twice as fast with the Immortal Clerk achievement.
+            float speed = speeds[Mathf.Clamp(_speedIndex - 1, 0, speeds.Length - 1)];
+            return _speedIndex == 3 && Achievements.Has(Achievements.Elder) ? speed * 2f : speed;
+        }
+    }
+
+    /// <summary>True while the player stopped the years.</summary>
+    public bool Paused => Speed <= 0f;
+
+    [Header("Endings")]
+    [Tooltip("Years every living people may refuse to listen (trust under 10) before the game is lost.")]
+    public int unheardYears = 15;
+    [Tooltip("Years all the living peoples (two at least) must stay allied with each other to win the Great Peace.")]
+    public int peaceYears = 50;
+    [Tooltip("Years of world war (more than half of the living peoples at war) before the game is lost in ashes. " +
+             "Each other year takes back two, and a people conquered starts the count again.")]
+    public int ashesYears = 100;
+    [Tooltip("Technologies the Library doesn't need: the stars are an ending of their own.")]
+    public string[] notInLibrary = { "aerospatial" };
+    private int _inLibrary = -1;
+    private int _conqueredPeoples = -1;
+    private bool _ended;
+
+    /// <summary>
+    /// Called when a civilisation reaches the stars ("end", its summary already made) or falls (why): the game
+    /// is lost once none is left.
+    /// </summary>
     public void Done(string level)
     {
         if (level == "end")
         {
-            PlayerPrefs.DeleteAll();
-            File.Delete(Application.persistentDataPath + "/" + gameObject.name + ".save");
-            for (int i = 0; i < _civilisations.Length; i++)
-            {
-                File.Delete(Application.persistentDataPath + "/" + _civilisations[i].gameObject.name + ".save");
-            }
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
+            EndGame(true);
+            return;
         }
-        else
+        if (!_ended && Array.TrueForAll(_civilisations, x => x.done))
         {
-            bool fail = true;
-            Notifications.Instance.gameObject.SetActive(true);
-            Notifications.Instance.TimeVisible += 2.5f;
-            Notifications.Instance.AddText("Civilisation fail : " + level);
-            for (int i = 0; i < _civilisations.Length; i++)
-            {
-                if (!_civilisations[i].done)
-                {
-                    fail = false;
-                    break;
-                }
-            }
-
-            if (fail)
-            {
-                GameSummary.Fail();
-                File.Delete(Application.persistentDataPath + "/" + gameObject.name + ".save");
-                for (int i = 0; i < _civilisations.Length; i++)
-                {
-                    File.Delete(Application.persistentDataPath + "/" + _civilisations[i].gameObject.name + ".save");
-                }
-                PlayerPrefs.DeleteAll();
-                SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 2);
-            }
+            GameSummary.Fail();
+            EndGame(false);
         }
+    }
+
+    /// <summary>Wipes the saves and shows the Finish or the Fail scene, where GameSummary tells the ending.</summary>
+    private void EndGame(bool won)
+    {
+        if (_ended)
+            return;
+        _ended = true;
+        Debug.Log("[Endings] Year " + turn + ": " + GameSummary.Title + ".");
+        PlayerPrefs.DeleteAll();
+        File.Delete(SavePath(gameObject.name));
+        foreach (Civilisation civ in _civilisations)
+            File.Delete(SavePath(civ.gameObject.name));
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + (won ? 1 : 2));
+    }
+
+    /// <summary>
+    /// Each year: one people conquered all the others, converted all the others, or no living people has
+    /// listened for unheardYears. Peoples that fell on their own don't stand in the way, but at least one must
+    /// have been conquered (or converted). Then the library, the great peace and the ashes.
+    /// </summary>
+    private void CheckEndings()
+    {
+        if (_ended || _civilisations.Length < 2)
+            return;
+        foreach (Civilisation civ in _civilisations)
+        {
+            if (civ.done)
+                continue;
+            int conquered = 0, converted = 0, free = 0;
+            foreach (Civilisation other in _civilisations)
+            {
+                if (other == civ)
+                    continue;
+                if (other.data.conqueredBy == civ.name)
+                    conquered++;
+                else if (!other.done && other.FaithLeader == civ)
+                    converted++;
+                else if (!other.done)
+                    free++;
+            }
+            if (free > 0 || conquered + converted == 0)
+                continue;
+            if (converted > 0)
+                GameSummary.Faith(civ);
+            else
+                GameSummary.Conquest(civ);
+            EndGame(true);
+            return;
+        }
+
+        if (CheckLibrary() || CheckPeace() || CheckAshes())
+            return;
+
+        if (!Array.TrueForAll(_civilisations, x => x.done || x.RefusesToListen))
+        {
+            data.unheardSince = 0;
+            return;
+        }
+        if (data.unheardSince <= 0)
+        {
+            data.unheardSince = turn;
+            Notifications.Instance.AddText("No people listens to you any more. If none trusts you again within " +
+                                           unheardYears + " years, your words will be forgotten.");
+        }
+        else if (turn - data.unheardSince >= unheardYears)
+        {
+            GameSummary.Unheard();
+            EndGame(false);
+        }
+    }
+
+    /// <summary>
+    /// Won once each technology was discovered by one people or another, those that fell included. Tells how far
+    /// the library is at each quarter, then for each of the last three.
+    /// </summary>
+    private bool CheckLibrary()
+    {
+        int total = 0;
+        List<string> missing = new List<string>();
+        foreach (JsonParser.Technos tech in _civilisations[0].data.TechnologyTree)
+        {
+            if (tech.dependances.Count == 0 || Array.IndexOf(notInLibrary, tech.name) >= 0)
+                continue;
+            total++;
+            if (!Array.Exists(_civilisations, x => x.data.TechnologyTree.Exists(y => y.name == tech.name && y.learned)))
+                missing.Add(tech.name);
+        }
+        if (total == 0)
+            return false;
+        int known = total - missing.Count;
+        int before = _inLibrary;
+        _inLibrary = known;
+        if (missing.Count == 0)
+        {
+            // The picture of a discovery of the most learned people.
+            Civilisation scholar = _civilisations[0];
+            foreach (Civilisation civ in _civilisations)
+                if (civ.DiscoveryCount() > scholar.DiscoveryCount())
+                    scholar = civ;
+            GameSummary.Library(scholar.LatestDiscoveryFile());
+            EndGame(true);
+            return true;
+        }
+        // Nothing to tell on the first check (a game just started or loaded).
+        if (before >= 0 && known > before)
+        {
+            if (missing.Count <= 3)
+                Notifications.Instance.AddText("The Library: only " + CivilisationJournal.JoinAnd(missing) + " still missing.");
+            else if (known * 4 / total > before * 4 / total)
+                Notifications.Instance.AddText("The Library: the peoples together know " + known + " of " + total +
+                                               " technologies.");
+        }
+        return false;
+    }
+
+    /// <summary>Won once all the living peoples have been allied with each other for peaceYears.</summary>
+    private bool CheckPeace()
+    {
+        Civilisation[] living = Array.FindAll(_civilisations, x => !x.done);
+        bool allied = living.Length >= 2 &&
+                      Array.TrueForAll(living, x => Array.TrueForAll(living, y => x == y || Diplomacy.AreAllies(x, y)));
+        if (!allied)
+        {
+            if (data.peaceSince > 0)
+                Notifications.Instance.AddText("The great peace is broken.");
+            data.peaceSince = 0;
+            return false;
+        }
+        if (data.peaceSince <= 0)
+        {
+            data.peaceSince = turn;
+            Notifications.Instance.AddText("All the peoples are allied. If it lasts " + peaceYears +
+                                           " years, it will be the Great Peace.");
+        }
+        int years = turn - data.peaceSince;
+        if (years >= peaceYears)
+        {
+            GameSummary.Peace(years);
+            EndGame(true);
+            return true;
+        }
+        if (years > 0 && years == peaceYears / 2)
+            Notifications.Instance.AddText("The peace has held for " + years + " years: " + (peaceYears - years) +
+                                           " more for the Great Peace.");
+        return false;
+    }
+
+    /// <summary>
+    /// Lost after ashesYears of world war. A people conquered starts the count again, so a war that is being
+    /// won can still end in One Crown.
+    /// </summary>
+    private bool CheckAshes()
+    {
+        int conquered = Array.FindAll(_civilisations, x => !string.IsNullOrEmpty(x.data.conqueredBy)).Length;
+        if (_conqueredPeoples >= 0 && conquered > _conqueredPeoples)
+            data.ashesYears = 0;
+        _conqueredPeoples = conquered;
+
+        Civilisation[] living = Array.FindAll(_civilisations, x => !x.done);
+        int fighting = Array.FindAll(living, x => Array.Exists(living, y => Diplomacy.AtWar(x, y))).Length;
+        if (fighting * 2 <= living.Length)
+        {
+            data.ashesYears = Mathf.Max(0, data.ashesYears - 2);
+            return false;
+        }
+        data.ashesYears++;
+        if (data.ashesYears >= ashesYears)
+        {
+            GameSummary.Ashes();
+            EndGame(false);
+            return true;
+        }
+        if (data.ashesYears == ashesYears / 2 || data.ashesYears == ashesYears * 4 / 5)
+            Notifications.Instance.AddText("Most of the world is at war. " + (ashesYears - data.ashesYears) +
+                                           " more years of it, and nothing will be left but ashes.");
+        return false;
     }
 
     public void DeleteWordKeeper(GameObject obj)
@@ -306,6 +517,7 @@ public class Player : MonoBehaviour
         if (turn != (int)(_turns))
         {
             turn = (int)(_turns);
+            Achievements.Reach(Achievements.Elder, turn);
             AddTurn();
         }
 

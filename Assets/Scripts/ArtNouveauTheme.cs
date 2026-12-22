@@ -582,6 +582,9 @@ public class ArtNouveauTheme : MonoBehaviour
         return asset;
     }
 
+    /// <summary>The font of running text, or null before the theme has loaded it.</summary>
+    public static TMP_FontAsset BodyFont { get; private set; }
+
     private void LoadFonts()
     {
         _fontsLoaded = true;
@@ -596,6 +599,7 @@ public class ArtNouveauTheme : MonoBehaviour
             AddFallback(_displayFont, _bodyFont);
         if (_displayFont == null)
             _displayFont = _bodyFont;
+        BodyFont = _bodyFont;
     }
 
     private static TMP_FontAsset LoadFont(string[] families)

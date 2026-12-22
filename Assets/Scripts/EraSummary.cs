@@ -67,7 +67,7 @@ public class EraSummary : MonoBehaviour
         if (story.Length <= max)
             return story;
         int end = story.LastIndexOf(". ", max, System.StringComparison.Ordinal);
-        return end > 40 ? story.Substring(0, end + 1) + " \u2026" : story.Substring(0, max) + "\u2026";
+        return end > 40 ? story.Substring(0, end + 1) : story.Substring(0, max) + "\u2026";
     }
 
     private void Build(Transform canvas)
@@ -75,15 +75,15 @@ public class EraSummary : MonoBehaviour
         _card = new GameObject("Chapter card", typeof(RectTransform), typeof(Image));
         RectTransform rect = (RectTransform)_card.transform;
         rect.SetParent(canvas, false);
-        UiKit.Stretch(rect, new Vector2(0.22f, 0.1f), new Vector2(0.78f, 0.5f), Vector2.zero, Vector2.zero);
+        UiKit.Stretch(rect, new Vector2(0.22f, 0.14f), new Vector2(0.78f, 0.54f), Vector2.zero, Vector2.zero);
         _card.GetComponent<Image>().color = Color.white;
         UiKit.OnTop(_card, 60);
         // Closed by its own button only, so a click meant for the window behind isn't lost on it.
-        Button close = UiKit.MakeButton(rect, "Close", 15f, () => _card.SetActive(false));
+        Button close = UiKit.MakeButton(rect, "X", 17f, () => _card.SetActive(false));
         RectTransform closeRect = (RectTransform)close.transform;
         closeRect.anchorMin = closeRect.anchorMax = new Vector2(1f, 1f);
-        closeRect.sizeDelta = new Vector2(84f, 30f);
-        closeRect.anchoredPosition = new Vector2(-76f, -36f);
+        closeRect.sizeDelta = new Vector2(32f, 32f);
+        closeRect.anchoredPosition = new Vector2(-54f, -42f);
 
         RectTransform row = UiKit.Row(rect, 20f);
         UiKit.Stretch(row, Vector2.zero, Vector2.one, new Vector2(44f, 36f), new Vector2(-44f, -36f));
@@ -100,7 +100,7 @@ public class EraSummary : MonoBehaviour
         RectTransform column = UiKit.Column(row, 8f);
         _heading = UiKit.Text(column, "Heading", "", 22f);
         // Clear of the Close button in the corner.
-        _heading.margin = new Vector4(0f, 0f, 90f, 0f);
+        _heading.margin = new Vector4(0f, 0f, 44f, 0f);
         _story = UiKit.Text(column, "Story", "", 15f);
         _shift = UiKit.Text(column, "Shift", "", 14f);
     }

@@ -24,6 +24,8 @@ public class KnowledgeTree : MonoBehaviour
             _window = UiKit.MakeWindow(parent, "Tree of knowledge", new Vector2(0.08f, 0.06f), new Vector2(0.92f, 0.94f));
         _window.root.SetActive(true);
         _window.root.transform.SetAsLastSibling();
+        // Over the log's messages, under the chapter cards.
+        UiKit.OnTop(_window.root, 40);
         _window.title.text = "Tree of knowledge of " + civ.DisplayName;
         Build();
     }
@@ -128,10 +130,17 @@ public class KnowledgeTree : MonoBehaviour
 
     private void Hint(JsonParser.Technos tech)
     {
-        _civ.BuyHint(tech.name, hintCost);
+        // Half the trust with the Great Library achievement.
+        float cost = Achievements.Has(Achievements.Scholars) ? hintCost / 2f : hintCost;
+        // The first one is free with the First Light achievement.
+        if (Achievements.Has(Achievements.FirstLight) && (_civ.data.hints == null || _civ.data.hints.Count == 0))
+            cost = 0f;
+        _civ.BuyHint(tech.name, cost);
+        Concepts.Concept concept = Concepts.Find(tech.name);
         if (Notifications.Instance != null)
             Notifications.Instance.AddText("The word keepers whisper: try " +
-                                           CivilisationJournal.JoinAnd(tech.dependances) + ".");
+                                           CivilisationJournal.JoinAnd(tech.dependances) +
+                                           (concept != null ? " - " + concept.clue + "." : "."));
         if (_window.root.activeInHierarchy)
             Build();
     }

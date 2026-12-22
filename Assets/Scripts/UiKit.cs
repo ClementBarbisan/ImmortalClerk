@@ -42,7 +42,7 @@ public static class UiKit
     }
 
     /// <summary>
-    /// A parchment window between the given anchors, with a title, a Close button and a column of rows that
+    /// A parchment window between the given anchors, with a title, an X button and a column of rows that
     /// scrolls. It closes when the player clicks outside it unless closeOutside is false.
     /// </summary>
     public static Window MakeWindow(Transform parent, string name, Vector2 anchorMin, Vector2 anchorMax,
@@ -61,11 +61,11 @@ public static class UiKit
         Stretch(window.title.rectTransform, new Vector2(0f, 1f), Vector2.one, new Vector2(140f, -78f),
             new Vector2(-140f, -30f));
 
-        Button close = MakeButton(rect, "Close", 18f, () => root.SetActive(false));
+        Button close = MakeButton(rect, "X", 20f, () => root.SetActive(false));
         RectTransform closeRect = (RectTransform)close.transform;
         closeRect.anchorMin = closeRect.anchorMax = new Vector2(1f, 1f);
-        closeRect.sizeDelta = new Vector2(110f, 38f);
-        closeRect.anchoredPosition = new Vector2(-100f, -54f);
+        closeRect.sizeDelta = new Vector2(38f, 38f);
+        closeRect.anchoredPosition = new Vector2(-66f, -54f);
 
         GameObject scroll = new GameObject("Rows", typeof(RectTransform), typeof(ScrollRect));
         RectTransform scrollRect = (RectTransform)scroll.transform;
@@ -150,6 +150,8 @@ public static class UiKit
         GameObject go = new GameObject(label, typeof(RectTransform), typeof(Image), typeof(Button));
         go.transform.SetParent(parent, false);
         Button button = go.GetComponent<Button>();
+        // Until its layout gives it a size: a square (Unity's default) would be styled as a picture card.
+        ((RectTransform)go.transform).sizeDelta = new Vector2(200f, 40f);
         if (onClick != null)
             button.onClick.AddListener(onClick);
         TextMeshProUGUI text = Text(go.transform, "Label", label, size, TextAlignmentOptions.Center);
@@ -159,6 +161,22 @@ public static class UiKit
         text.fontSizeMin = 10f;
         text.fontSizeMax = size;
         return button;
+    }
+
+    /// <summary>A button with a logo instead of a label; returns the logo's image, to tint it.</summary>
+    public static Image MakeIconButton(Transform parent, string name, Sprite icon, UnityEngine.Events.UnityAction onClick)
+    {
+        Button button = MakeButton(parent, "", 14f, onClick);
+        button.name = name;
+        Object.Destroy(button.GetComponentInChildren<TextMeshProUGUI>().gameObject);
+        GameObject go = new GameObject("Art Nouveau icon", typeof(RectTransform), typeof(Image));
+        go.transform.SetParent(button.transform, false);
+        Stretch((RectTransform)go.transform, Vector2.zero, Vector2.one, new Vector2(2f, 5f), new Vector2(-2f, -5f));
+        Image image = go.GetComponent<Image>();
+        image.sprite = icon;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
+        return image;
     }
 
     /// <summary>A picture in a gilded frame, sized for a layout.</summary>

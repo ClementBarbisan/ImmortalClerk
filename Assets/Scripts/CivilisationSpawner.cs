@@ -28,9 +28,13 @@ public class CivilisationSpawner : MonoBehaviour
         // Expeditions, alliances and wars, once ships or flight are known.
         if (map.GetComponent<Diplomacy>() == null)
             map.gameObject.AddComponent<Diplomacy>();
-        var spots = map.PickSettlements(_maxCiv, _margin, _minDistance);
+        // One more people once the stars were reached (Beyond the Sky achievement).
+        int count = _maxCiv + (Achievements.Has(Achievements.Stars) ? 1 : 0);
+        var spots = map.PickSettlements(count, _margin, _minDistance);
+        // The first peoples are the same for a seed, with or without the one more.
+        Random.InitState(seed + 1);
 
-        for (int i = 0; i < _maxCiv; i++)
+        for (int i = 0; i < count; i++)
         {
             Civilisation civ = Instantiate(_civilisation, transform);
             civ.name = i.ToString();

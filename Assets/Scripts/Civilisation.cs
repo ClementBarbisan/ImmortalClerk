@@ -92,10 +92,9 @@ public partial class Civilisation : MonoBehaviour
 
     public void OpenCivilisation()
     {
-        if (_trustIndice.value < 10f || done)
+        if (_trustIndice.value < RefusesUnder || done)
         {
             Notifications.Instance.gameObject.SetActive(true);
-            Notifications.Instance.TimeVisible += 2.5f;
             Notifications.Instance.AddText(DisplayName + " don't want to deal with you anymore!");
         }
         else
@@ -569,11 +568,12 @@ public partial class Civilisation : MonoBehaviour
         string fallbackPrompt = _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases, _currentValues,
             parentImages.Count > 0, style);
         // Run on the Player: civilisations get deactivated while another one is open, which would stop the coroutine.
-        Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages, style));
+        Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages, style,
+            _currentValues));
     }
 
     private IEnumerator ChronicleAndPaint(JsonParser.Technos tech, StoryInterpreter.Context context,
-        string fallbackPrompt, List<Sprite> parentImages, string style)
+        string fallbackPrompt, List<Sprite> parentImages, string style, Vector4 values)
     {
         string techName = tech.name;
         string prompt = fallbackPrompt;
@@ -588,11 +588,11 @@ public partial class Civilisation : MonoBehaviour
                 _chronicle.Add(tech);
                 UpdateChroniclePanel();
                 Notifications.Instance.gameObject.SetActive(true);
-                Notifications.Instance.TimeVisible += 2.5f;
                 Notifications.Instance.AddText(context.civilisation + " tells the story of " + techName + ".");
             }
             // The sentence that taught the technology is always in the prompt, even if the story strays from it.
-            prompt = _imageGenerator.BuildScenePrompt(story.image, style, context.words);
+            prompt = _imageGenerator.BuildScenePrompt(story.image, style, context.words,
+                _imageGenerator.VisualLeanings(values));
             Debug.Log("[Chronicle] " + context.civilisation + " — " + techName + ": " + story.story +
                       "\nImage: " + story.image);
         });
@@ -605,7 +605,7 @@ public partial class Civilisation : MonoBehaviour
                 _techSprites[techName] = sprite;
             // Refreshes every civilisation's lists and research row, and the word keeper's next popup.
             TechImageLibrary.SetLatestSprite(techName, sprite);
-        });
+        }, _imageGenerator.LeaningTint(values));
     }
 
     /// <summary>
@@ -627,7 +627,8 @@ public partial class Civilisation : MonoBehaviour
             civilisation = DisplayName,
             land = StoryInterpreter.DescribeLand(position),
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
-            values = _imageGenerator.DescribeLeanings(_currentValues),
+            values = (_imageGenerator.DescribeLeanings(_currentValues) + " " +
+                      Concepts.Describe(Concepts.Of(data))).Trim(),
             technology = technology,
             words = words,
             year = Player.Instance != null ? Player.Instance.turn : -1
@@ -646,23 +647,25 @@ public partial class Civilisation : MonoBehaviour
     public void AddTurn()
     {
         LifeTurn();
+        float research = Nature.research;
         for (int i = 0; i < data.TechnologyTree.Count; i++)
         {
             if (data.TechnologyTree[i].useable && !data.TechnologyTree[i].learned)
             {
                 JsonParser.Technos tech = data.TechnologyTree[i];
-                tech.time -= 1;
+                tech.time -= research;
                 if (tech.time <= 0)
                 {
                     JsonParser.Technos tmpStructPlayer = Player.Instance.data.TechnologyTree[i];
                     Notifications.Instance.gameObject.SetActive(true);
-                    Notifications.Instance.TimeVisible += 2.5f;
                     Notifications.Instance.AddText("New Technology " + DisplayName + " : " + tech.name);
                     Sfx.Play(Sfx.Kind.Discovery);
                     tech.learned = true;
                     tmpStructPlayer.learned = true;
                     Player.Instance.data.TechnologyTree[i] = tmpStructPlayer;
                     data.TechnologyTree[i] = tech;
+                    Achievements.Add(Achievements.FirstLight);
+                    Achievements.Reach(Achievements.Scholars, DiscoveryCount());
                     // The word the research brings comes now, with the technology.
                     List<string> newWords = LearnDiscoveryWords(tech);
                     RefreshWordLists();
@@ -677,6 +680,7 @@ public partial class Civilisation : MonoBehaviour
                             (string.IsNullOrEmpty(tech.imagePhrase)
                                 ? "."
                                 : ", taught by the sentence \"" + tech.imagePhrase + "\"."), null, newWord);
+                    TakeConcept(tech.name);
                     if (tech.name == "aerospatial")
                     {
                         // Their strongest leaning decides how the story ends.
@@ -726,7 +730,6 @@ public partial class Civilisation : MonoBehaviour
         if (Notifications.Instance)
         {
             Notifications.Instance.gameObject.SetActive(true);
-            Notifications.Instance.TimeVisible += 2.5f;
             if (_techFound)
                 Notifications.Instance.AddText(DisplayName + " start to research : " + data.TechnologyTree[techIndex].name);
             else if (knownTech != null)
@@ -764,6 +767,7 @@ public partial class Civilisation : MonoBehaviour
 
         RememberStyleWords(sentence);
         RememberHeard(sentence);
+        Achievements.Add(Achievements.Orator);
         CheckClash(valuesBefore);
         CheckWish(sentenceTechs, valuesBefore);
         if (_techFound)
@@ -839,28 +843,33 @@ public partial class Civilisation : MonoBehaviour
 
     /// <summary>
     /// Starts the events whose value climbed past their level, and ends those whose value fell back under
-    /// theirs; each start and end is announced and written in the journal.
+    /// theirs; each start and end is announced and written in the journal. A people that obeys no one
+    /// (anarchism) has none.
     /// </summary>
     private void UpdateValueEvents()
     {
         if (data.activeEvents == null)
             data.activeEvents = new List<string>();
+        bool unruly = Nature.unruly;
         foreach (ValueEvents.ValueEvent e in ValueEvents.All)
         {
             float value = _currentValues[e.GaugeIndex];
             bool active = data.activeEvents.Contains(e.id);
-            if (!active && value >= e.startAbove)
+            if (!active && !unruly && value >= e.startAbove)
             {
                 data.activeEvents.Add(e.id);
-                Notifications.Instance.AddText(DisplayName + " : " + e.title + "! " + ForbiddenSummary(e));
-                _journal.Add("event", e.title, e.startText);
+                // What it silences withers.
+                string moved = Sway(GaugeShift(e.ForbidsIndex, -_eventShift));
+                Notifications.Instance.AddText(DisplayName + " : " + e.title + "! " + ForbiddenSummary(e) + Moved(moved));
+                _journal.Add("event", e.title, e.startText + MovedSentence(moved));
                 Debug.Log("[Events] " + DisplayName + " enters " + e.title + " (" + e.gauge + " " + value.ToString("0") + ").");
             }
-            else if (active && value < e.endBelow)
+            else if (active && (unruly || value < e.endBelow))
             {
                 data.activeEvents.Remove(e.id);
-                Notifications.Instance.AddText(DisplayName + " : the " + e.title + " is over.");
-                _journal.Add("event", "End of the " + e.title, e.endText);
+                string moved = Sway(GaugeShift(e.ForbidsIndex, _eventShift));
+                Notifications.Instance.AddText(DisplayName + " : the " + e.title + " is over." + Moved(moved));
+                _journal.Add("event", "End of the " + e.title, e.endText + MovedSentence(moved));
                 Debug.Log("[Events] " + DisplayName + " leaves " + e.title + " (" + e.gauge + " " + value.ToString("0") + ").");
             }
         }
@@ -1220,6 +1229,7 @@ public partial class Civilisation : MonoBehaviour
             _landsConverted++;
         if (holder == null)
             return;
+        Sway(conquest ? _landConqueredShift : _landConvertedShift);
         if (conquest && Random.value < _conquestWordChance)
             BorrowWord(holder, "They took it from the " + holder.DisplayName + " people, with one of their lands.");
         string how = conquest ? " conquers a land of " : " converts a land of ";
@@ -1237,6 +1247,7 @@ public partial class Civilisation : MonoBehaviour
     public void LostLand(Civilisation taker, bool conquest)
     {
         _landsLost++;
+        Sway(conquest ? _landConqueredLossShift : _landConvertedLossShift);
         if (_journal != null)
             _journal.Add("loss", "A land lost",
                 conquest
@@ -1354,6 +1365,8 @@ public partial class Civilisation : MonoBehaviour
 
     private string WhyTheyLeft(string reason)
     {
+        if (reason == "conquered")
+            return "Their last city fell to the " + PeopleName(data.conqueredBy) + " people, and they are no more.";
         if (reason == "trust")
             return "They no longer trusted your words: their leanings had grown too far apart.";
         Slider value = reason == "religion" ? _religion : reason == "social" ? _social
@@ -1368,10 +1381,16 @@ public partial class Civilisation : MonoBehaviour
 
     void CloseCiv(string reason)
     {
+        bool conquered = reason == "conquered";
         if (!done && _journal != null)
-            _journal.Add("end", "Turned away from you", WhyTheyLeft(reason));
+            _journal.Add("end", conquered ? "Conquered" : "Turned away from you", WhyTheyLeft(reason));
         done = true;
         data.fallenYear = Mathf.Max(1, Player.Instance.turn);
+        if (!conquered)
+        {
+            Notifications.Instance.AddText(DisplayName + " turns away from you. " + WhyTheyLeft(reason));
+            Achievements.Add(Achievements.Mourner);
+        }
         MarkRuins();
         // Only its own window closes: a disaster can end it while another civilisation's window is open.
         bool wasOpen = _open.activeSelf;
@@ -1409,7 +1428,6 @@ public partial class Civilisation : MonoBehaviour
             return;
         next.useable = true;
         Notifications.Instance.gameObject.SetActive(true);
-        Notifications.Instance.TimeVisible += 2.5f;
         Notifications.Instance.AddText(DisplayName + " : new word " + next.name);
     }
 
@@ -1419,10 +1437,10 @@ public partial class Civilisation : MonoBehaviour
         if (Player.Instance.autosave && !Player.Instance.debug)
         {
             File.WriteAllText(Player.SavePath(gameObject.name), JsonUtility.ToJson(data));
-            PlayerPrefs.SetFloat("religion" + gameObject.name, _religion.value);
-            PlayerPrefs.SetFloat("science" + gameObject.name, _science.value);
-            PlayerPrefs.SetFloat("social" + gameObject.name, _social.value);
-            PlayerPrefs.SetFloat("conquest" + gameObject.name, _conquest.value);
+            PlayerPrefs.SetFloat("religion" + gameObject.name, _currentValues.x);
+            PlayerPrefs.SetFloat("science" + gameObject.name, _currentValues.z);
+            PlayerPrefs.SetFloat("social" + gameObject.name, _currentValues.y);
+            PlayerPrefs.SetFloat("conquest" + gameObject.name, _currentValues.w);
             PlayerPrefs.Save();
         }
     }
@@ -1497,6 +1515,10 @@ public partial class Civilisation : MonoBehaviour
                 _conquest.colors = _aboveColors;
             if (_conquest.value < _currentValues.w)
                 _conquest.colors = _beneathColors;
+        }
+        else if (_swayed)
+        {
+            GlideSliders();
         }
         else
         {

@@ -310,7 +310,10 @@ public class BiomeMap : MonoBehaviour
             {
                 Vector2 candidate = new Vector2(Random.Range(margin, 1f - margin), Random.Range(margin, 1f - margin));
                 Biome biome = BiomeAt(candidate);
-                if (!IsHabitable(biome))
+                // The bottom-right corner holds the speed and achievements buttons, the bottom-left one the log,
+                // the top-left one the year.
+                if (!IsHabitable(biome) || (candidate.x > 0.66f && candidate.y < 0.17f) ||
+                    (candidate.x < 0.32f && (candidate.y < 0.3f || candidate.y > 0.82f)))
                     continue;
                 float nearest = 1f;
                 foreach (Vector2 spot in spots)

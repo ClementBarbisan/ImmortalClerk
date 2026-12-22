@@ -13,6 +13,12 @@ public class StartMenu : MonoBehaviour
         Transform canvas = UiKit.RootCanvas();
         if (canvas == null)
             return;
+        Button deeds = UiKit.MakeButton(canvas, "Achievements", 18f, Achievements.Open);
+        RectTransform deedsRect = (RectTransform)deeds.transform;
+        deedsRect.anchorMin = deedsRect.anchorMax = deedsRect.pivot = new Vector2(1f, 0f);
+        deedsRect.sizeDelta = new Vector2(170f, 44f);
+        deedsRect.anchoredPosition = new Vector2(-70f, 70f);
+
         GameObject field = TMP_DefaultControls.CreateInputField(new TMP_DefaultControls.Resources());
         field.name = "Seed";
         RectTransform rect = (RectTransform)field.transform;

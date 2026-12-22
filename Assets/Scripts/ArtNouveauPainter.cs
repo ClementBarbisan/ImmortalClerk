@@ -37,17 +37,20 @@ public static class ArtNouveauPainter
     public static Sprite ScreenFrame => _screenFrame != null ? _screenFrame : _screenFrame = MakeFrame(256, 96, 3.4f, true, 0.35f);
     public static Sprite Bar => _bar != null ? _bar : _bar = MakeBar();
 
-    private static Sprite _tube, _liquid, _gauge, _toast;
+    private static Sprite _tube, _liquid, _gauge, _toast, _paperToast;
 
     /// <summary>A notification's background: deep teal edged in gold, with small curls at its ends.</summary>
-    public static Sprite Toast => _toast != null ? _toast : _toast = MakeToast();
+    public static Sprite Toast => _toast != null ? _toast : _toast = MakeToast(
+        new Color(DeepTeal.r, DeepTeal.g, DeepTeal.b, 0.92f));
+    /// <summary>The same in ivory, for dark text.</summary>
+    public static Sprite PaperToast => _paperToast != null ? _paperToast : _paperToast = MakeToast(Ivory);
 
-    private static Sprite MakeToast()
+    private static Sprite MakeToast(Color fill)
     {
         const int w = 64, h = 32;
         Canvas2D c = new Canvas2D(w, h);
-        c.FillRoundRect(1, 1, w - 1, h - 1, 9, (u, v) => Shade(new Color(DeepTeal.r, DeepTeal.g, DeepTeal.b, 0.92f),
-            0.9f + 0.25f * (1f - v)));
+        c.FillRoundRect(1, 1, w - 1, h - 1, 9, (u, v) => Shade(fill,
+            fill.grayscale > 0.5f ? 0.92f + 0.08f * v : 0.9f + 0.25f * (1f - v)));
         c.StrokeRoundRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, 8.5f, 1.6f, Gold);
         c.StrokeRoundRect(4.5f, 4.5f, w - 4.5f, h - 4.5f, 5.5f, 0.6f, new Color(LightGold.r, LightGold.g, LightGold.b, 0.5f));
         return c.ToSprite("Art Nouveau toast", 12);
@@ -72,11 +75,35 @@ public static class ArtNouveauPainter
         return Emblems[kind] = MakeEmblem(kind);
     }
 
+    private static readonly Sprite[] SpeedIcons = new Sprite[4];
+
+    /// <summary>The speed buttons' logos, white: 0 the pause's two bars, 1 to 3 that many arrows.</summary>
+    public static Sprite SpeedIcon(int arrows)
+    {
+        arrows = Mathf.Clamp(arrows, 0, 3);
+        if (SpeedIcons[arrows] != null)
+            return SpeedIcons[arrows];
+        const int w = 32, h = 16;
+        Canvas2D c = new Canvas2D(w, h);
+        if (arrows == 0)
+        {
+            c.FillRoundRect(10f, 2f, 14.5f, 14f, 1f, (u, v) => Color.white);
+            c.FillRoundRect(17.5f, 2f, 22f, 14f, 1f, (u, v) => Color.white);
+        }
+        const float wide = 9f;
+        for (int i = 0; i < arrows; i++)
+        {
+            float x = (w - arrows * wide) / 2f + i * wide;
+            c.Arrow(x, 2.5f, x + wide, 13.5f, Color.white);
+        }
+        return SpeedIcons[arrows] = c.ToSprite("Art Nouveau speed " + arrows, 0);
+    }
+
     public static bool IsOwnSprite(Sprite sprite)
     {
         return sprite != null && (sprite == _panel || sprite == _button || sprite == _frame ||
                                   sprite == _screenFrame || sprite == _bar || sprite == _tube ||
-                                  sprite == _liquid || sprite == _gauge || sprite == _toast ||
+                                  sprite == _liquid || sprite == _gauge || sprite == _toast || sprite == _paperToast ||
                                   Emblems.ContainsValue(sprite));
     }
 
@@ -435,6 +462,24 @@ public static class ArtNouveauPainter
             for (int x = 0; x < _w; x++)
             {
                 float d = Mathf.Abs(RoundRectDistance(x + 0.5f, y + 0.5f, x0, y0, x1, y1, r)) - width * 0.5f;
+                float coverage = Mathf.Clamp01(0.5f - d);
+                if (coverage > 0f)
+                    Blend(x, y, color, coverage);
+            }
+        }
+
+        /// <summary>A solid triangle pointing right, filling the box.</summary>
+        public void Arrow(float x0, float y0, float x1, float y1, Color color)
+        {
+            x0 *= _s; y0 *= _s; x1 *= _s; y1 *= _s;
+            float middle = (y0 + y1) / 2f, half = (y1 - y0) / 2f, length = x1 - x0;
+            float slant = Mathf.Sqrt(half * half + length * length);
+            for (int y = 0; y < _h; y++)
+            for (int x = 0; x < _w; x++)
+            {
+                float px = x + 0.5f, py = Mathf.Abs(y + 0.5f - middle);
+                // The distance outside the slanted edges and the left one.
+                float d = Mathf.Max(((px - x0) * half + (py - half) * length) / slant, x0 - px);
                 float coverage = Mathf.Clamp01(0.5f - d);
                 if (coverage > 0f)
                     Blend(x, y, color, coverage);

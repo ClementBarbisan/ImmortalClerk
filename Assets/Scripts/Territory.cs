@@ -6,7 +6,9 @@ using UnityEngine.UI;
 /// The lands of the continent and who holds them. The map is cut into a grid of lands; each civilisation
 /// starts with those around its city. Every few years each civilisation's leanings act on its borders:
 /// - high conquest: it conquers neighbouring lands, free or held by others;
-/// - high religion: it converts neighbouring lands, which then join it;
+/// - high religion: it converts neighbouring lands, which then join it (across the sea too, once it can sail
+///   or fly), and may convert its allies as they are;
+/// - a people with only its city left can lose it: conquered, it is no more; converted, it takes the other's faith;
 /// - high social life: its trust grows (Civilisation.AddTrustBonus);
 /// - high science: others find it harder to conquer its lands.
 /// The lands are shown over the map in each civilisation's colour. Like the map, they are made anew each play.
@@ -30,6 +32,9 @@ public class Territory : MonoBehaviour
     public Vector2 scienceDefence = new Vector2(0.4f, 0.85f);
     [Tooltip("How much of a conversion a high religion of the land's holder stops.")]
     [Range(0f, 1f)] public float faithDefence = 0.5f;
+    [Tooltip("Chance each turn that a people of high religion converts an ally whose own religion isn't high, at " +
+             "just high, and at 100. Allies' lands are never taken.")]
+    public Vector2 allyFaithChance = new Vector2(0.08f, 0.3f);
     [Tooltip("Trust gained each turn by a civilisation with a high social life, at just high, and at 100.")]
     public Vector2 trustGain = new Vector2(2f, 6f);
     [Tooltip("The most trust a social life can add.")]
@@ -366,10 +371,16 @@ public class Territory : MonoBehaviour
             if (civ == null || civ.done)
                 continue;
             Vector4 values = civ.Values;
-            if (values.w >= highValue)
-                changed |= Expand(civ, values.w, true);
-            if (values.x >= highValue)
+            // Their ideas (greed, altruism...) weigh on it too.
+            float warlike = civ.Warlike;
+            if (warlike >= highValue)
+                changed |= Expand(civ, warlike, true);
+            // A people that took another's faith no longer spreads its own.
+            if (values.x >= highValue && civ.FaithLeader == null)
+            {
                 changed |= Expand(civ, values.x, false);
+                changed |= ConvertAllies(civ, values.x);
+            }
             if (values.y >= highValue)
                 civ.AddTrustBonus(Mathf.Lerp(trustGain.x, trustGain.y, Strength(values.y)), maxTrustBonus);
             else
@@ -385,6 +396,35 @@ public class Territory : MonoBehaviour
         return Mathf.Clamp01((value - highValue) / Mathf.Max(1f, 100f - highValue));
     }
 
+    /// <summary>Faith passes between friends: an ally may take it, keeping all its lands.</summary>
+    private bool ConvertAllies(Civilisation civ, float value)
+    {
+        bool changed = false;
+        foreach (Civilisation ally in _civs)
+        {
+            if (ally == null || ally == civ || ally.done || ally.FaithLeader == civ || !Diplomacy.AreAllies(civ, ally) ||
+                ally.Values.x >= highValue ||
+                Random.value > Mathf.Lerp(allyFaithChance.x, allyFaithChance.y, Strength(value)) *
+                civ.Nature.preaching * ally.Nature.conversion)
+                continue;
+            ally.ConvertTo(civ);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// True if the land can be taken: not a city, unless it is the last land of a living people (and, for a
+    /// conversion, one that doesn't follow this faith yet).
+    /// </summary>
+    private bool CanTake(int cell, Civilisation civ, bool conquest)
+    {
+        Civilisation holder = _owner[cell];
+        if (!conquest && holder != null && holder.FaithLeader == civ)
+            return false;
+        return !IsCapital(cell) || (holder != null && !holder.done && LandsOf(holder) == 1);
+    }
+
     /// <summary>
     /// Tries to take one land next to the civilisation's own: by conquest (stopped by the holder's science)
     /// or by conversion (stopped by the holder's religion). Lands held by others come first; allies' lands
@@ -396,20 +436,22 @@ public class Territory : MonoBehaviour
         List<int> held = new List<int>();
         List<int> free = new List<int>();
         List<int> enemy = new List<int>();
-        bool overseas = conquest && Diplomacy.Instance != null && Diplomacy.Instance.CanSendExpeditions(civ);
+        bool overseas = Diplomacy.Instance != null && Diplomacy.Instance.CanSendExpeditions(civ);
         for (int i = 0; i < _owner.Length; i++)
         {
             if (!_isLand[i] || _owner[i] == civ || Diplomacy.AreAllies(civ, _owner[i]))
                 continue;
             bool borders = Borders(i, civ);
-            if (conquest && _owner[i] != null && !IsCapital(i) && Diplomacy.AtWar(civ, _owner[i]) &&
+            if (conquest && _owner[i] != null && CanTake(i, civ, true) && Diplomacy.AtWar(civ, _owner[i]) &&
                 (borders || overseas))
                 enemy.Add(i);
-            if (!borders)
+            // Missionaries sail too, to the lands of living peoples.
+            bool mission = !conquest && overseas && _owner[i] != null && !_owner[i].done;
+            if (!borders && !mission)
                 continue;
             if (_owner[i] == null)
                 free.Add(i);
-            else if (!IsCapital(i))
+            else if (CanTake(i, civ, conquest))
                 held.Add(i);
         }
         // At war, the enemy's lands come first.
@@ -435,7 +477,10 @@ public class Territory : MonoBehaviour
                 chance *= 1f - Mathf.Lerp(scienceDefence.x, scienceDefence.y, Strength(defence.z));
             if (!conquest && defence.x >= highValue)
                 chance *= 1f - faithDefence;
+            chance *= conquest ? holder.Nature.weakness : holder.Nature.conversion;
         }
+        if (!conquest)
+            chance *= civ.Nature.preaching;
         if (Random.value > chance)
         {
             if (holder != null && conquest)
@@ -447,9 +492,21 @@ public class Territory : MonoBehaviour
         if (conquest && holder != null && !holder.done && !Diplomacy.AtWar(civ, holder) && Diplomacy.Instance != null)
             Diplomacy.Instance.DeclareWar(civ, holder,
                 "Their armies crossed into the lands of the " + holder.DisplayName + " people.");
-        _owner[target] = civ;
+        bool lastCity = holder != null && !holder.done && IsCapital(target);
         _flash[target] = flashSeconds;
         _flashing = true;
+        if (lastCity && !conquest)
+        {
+            // They keep their city, but take the other people's faith.
+            holder.ConvertTo(civ);
+            return true;
+        }
+        _owner[target] = civ;
+        if (lastCity)
+        {
+            holder.FallTo(civ);
+            return true;
+        }
         civ.GainedLand(holder, conquest);
         if (holder != null)
             holder.LostLand(civ, conquest);
