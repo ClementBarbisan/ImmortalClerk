@@ -3323,7 +3323,7 @@ MonoBehaviour:
     temperature: 0.9
     timeoutSeconds: 180
     serverStartupWaitSeconds: 120
-  _valueImpact: 5
+  _valueImpact: 3
   _yearsPerAge: 60
   _ageShift: 15
   _minYearsPerAge: 20
