@@ -34,7 +34,7 @@ public class StoryInterpreter
         "Answer in JSON with two fields. " +
         "\"story\": two or three sentences, in the past tense, telling how this people came to the new technology, " +
         "shaped by its land, its neighbours and its earlier discoveries, and above all by what the three words say: " +
-        "the story must follow their meaning. " +
+        "the story must follow their meaning, and use each of the three words exactly as it is written. " +
         "\"image\": one sentence of at most 30 words describing one stylised painting of the new technology: " +
         "this people using or making it, with recognisable people and objects drawn simply, and a symbolic touch. " +
         "It must show the three words: who is shown comes from the first word, what they do from the second, " +
@@ -48,6 +48,22 @@ public class StoryInterpreter
         "stylised painting that shows what the word means, with recognisable people, animals or objects drawn " +
         "simply, and a symbolic touch. Set it in this people's land and story. " +
         "The picture must contain no text, letters or numbers.";
+
+    private const string EraPrompt =
+        "You are the chronicler of an invented ancient civilisation in a strategy game. " +
+        "Years have passed since your last entry. You are told where this people lives, its neighbours, " +
+        "what it values now and how much each value grew or faded since then, the trials it lives through, " +
+        "the lands it won by war or by faith or lost to its neighbours, its alliances and wars, and what it discovered. Answer in JSON with two fields. " +
+        "\"title\": a short name for this age, at most 6 words. " +
+        "\"story\": two or three sentences, in the past tense, telling how life changed for this people " +
+        "over these years. It must follow its values: the strongest shapes daily life, those that grew " +
+        "take more room, those that faded lose it. Mention the trials, the lands won or lost, and the alliances and wars if there are any. " +
+        "Don't repeat the earlier chronicle: continue it.";
+
+    /// <summary>JSON schema Ollama must follow for an era: title and story.</summary>
+    private const string EraFormat =
+        "{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\"},\"story\":{\"type\":\"string\"}}," +
+        "\"required\":[\"title\",\"story\"]}";
 
     /// <summary>JSON schema Ollama must follow: story and image.</summary>
     private const string AnswerFormat =
@@ -67,6 +83,8 @@ public class StoryInterpreter
         public string values;
         public string technology;
         public string words;
+        /// <summary>The game year, or -1 if unknown.</summary>
+        public int year = -1;
         public List<string> history = new List<string>();
     }
 
@@ -76,6 +94,65 @@ public class StoryInterpreter
         public string story;
         /// <summary>The scene for the technology's image.</summary>
         public string image;
+    }
+
+    /// <summary>The chronicler's story of the years since its latest entry.</summary>
+    [Serializable]
+    public class Era
+    {
+        public string title;
+        public string story;
+    }
+
+    /// <summary>
+    /// Writes how this civilisation's life changed over the years since the latest era: shaped by its values
+    /// now (context.values), how they moved (shift), its trials (events) and what it discovered (discoveries).
+    /// onDone receives null if it couldn't.
+    /// </summary>
+    public IEnumerator DescribeEra(Context context, int yearsPassed, string shift, List<string> events,
+                                   List<string> discoveries, string lands, Action<Era> onDone)
+    {
+        if (!enabled)
+        {
+            onDone(null);
+            yield break;
+        }
+
+        StringBuilder user = new StringBuilder();
+        user.Append("Civilisation: ").Append(context.civilisation).Append('\n');
+        if (context.year >= 0)
+            user.Append("Year: ").Append(context.year).Append('\n');
+        user.Append("Years since the last entry: ").Append(yearsPassed).Append('\n');
+        user.Append("Land: ").Append(context.land).Append('\n');
+        user.Append("Neighbours: ").Append(context.neighbours).Append('\n');
+        user.Append("Values now: ").Append(context.values).Append('\n');
+        user.Append("Change since the last entry: ").Append(string.IsNullOrEmpty(shift) ? "none" : shift).Append('\n');
+        user.Append("Trials: ").Append(events.Count > 0 ? string.Join(", ", events) : "none").Append('\n');
+        if (!string.IsNullOrEmpty(lands))
+            user.Append("Lands: ").Append(lands).Append('\n');
+        user.Append("Discovered in these years: ")
+            .Append(discoveries.Count > 0 ? string.Join(", ", discoveries) : "nothing new").Append('\n');
+        if (context.history.Count > 0)
+            user.Append("Earlier chronicle:\n- ").Append(string.Join("\n- ", context.history)).Append('\n');
+
+        string text = null;
+        yield return Chat(EraPrompt, user.ToString(), EraFormat, "the age of " + context.civilisation,
+            content => text = content);
+        Era era = null;
+        if (text != null)
+        {
+            try
+            {
+                era = JsonUtility.FromJson<Era>(text);
+            }
+            catch (Exception e)
+            {
+                Warn("Couldn't read the age Ollama wrote for " + context.civilisation + " (" + e.Message + ").");
+            }
+        }
+        if (era == null || string.IsNullOrWhiteSpace(era.story))
+            era = null;
+        onDone(era);
     }
 
     /// <summary>A string field of a JSON object, unescaped, or null (JsonUtility can't read fields named at runtime).</summary>
@@ -101,6 +178,8 @@ public class StoryInterpreter
         user.Append("Land: ").Append(context.land).Append('\n');
         user.Append("Neighbours: ").Append(context.neighbours).Append('\n');
         user.Append("Values: ").Append(context.values).Append('\n');
+        if (context.year >= 0)
+            user.Append("Year: ").Append(context.year).Append('\n');
         if (context.history.Count > 0)
             user.Append("Earlier chronicle:\n- ").Append(string.Join("\n- ", context.history)).Append('\n');
         user.Append("New technology: ").Append(context.technology).Append('\n');

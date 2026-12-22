@@ -89,4 +89,50 @@ public class Word : MonoBehaviour
             grid.padding = new RectOffset(padding.left, padding.right, padding.top, Mathf.Max(padding.bottom, 30));
         }
     }
+
+    /// <summary>
+    /// Makes the picture grids under root scroll: a grid's content grows with its pictures (from the top,
+    /// as wide as its view), instead of staying the size of the view with nothing to scroll, and the mouse
+    /// wheel moves it at a usable speed.
+    /// </summary>
+    public static void MakeScrollable(Transform root)
+    {
+        if (root == null)
+            return;
+        foreach (ScrollRect scroll in root.GetComponentsInChildren<ScrollRect>(true))
+        {
+            RectTransform content = scroll.content;
+            // Only plain grids: a content that draws (the word picker's parchment) sizes itself already.
+            if (content == null || content.GetComponent<GridLayoutGroup>() == null ||
+                content.GetComponent<Graphic>() != null)
+                continue;
+            scroll.scrollSensitivity = Mathf.Max(scroll.scrollSensitivity, 30f);
+            ContentSizeFitter fitter = content.GetComponent<ContentSizeFitter>();
+            if (fitter == null)
+                fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+            if (scroll.horizontal && !scroll.vertical)
+            {
+                // Grows to the right from the left edge, as tall as its view.
+                content.anchorMin = new Vector2(0f, 0f);
+                content.anchorMax = new Vector2(0f, 1f);
+                content.pivot = new Vector2(0f, 0.5f);
+                content.anchoredPosition = Vector2.zero;
+                content.sizeDelta = new Vector2(content.rect.width, 0f);
+                fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+                fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
+            }
+            else
+            {
+                // Grows down from the top edge, as wide as its view.
+                content.anchorMin = new Vector2(0f, 1f);
+                content.anchorMax = new Vector2(1f, 1f);
+                content.pivot = new Vector2(0.5f, 1f);
+                content.anchoredPosition = Vector2.zero;
+                content.sizeDelta = new Vector2(0f, content.rect.height);
+                fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                scroll.horizontal = false;
+            }
+        }
+    }
 }

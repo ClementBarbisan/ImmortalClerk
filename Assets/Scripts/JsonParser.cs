@@ -36,6 +36,16 @@ public class JsonParser : MonoBehaviour
         public string civName;
         /// <summary>The value events going on (ValueEvents ids), each forbidding some words.</summary>
         public List<string> activeEvents;
+        /// <summary>The year of the chronicler's latest era story (0 before the first).</summary>
+        public int lastEraYear;
+        /// <summary>The leanings (religion, social, science, conquest) when that story was written.</summary>
+        public Vector4 eraValues;
+        /// <summary>Trust added by a high social life (see Territory), on top of the balance of its leanings.</summary>
+        public float trustBonus;
+        /// <summary>The civilisations (object names) this one is allied with, after an expedition.</summary>
+        public List<string> allies;
+        /// <summary>The civilisations (object names) this one is at war with.</summary>
+        public List<string> enemies;
     };
 
     /// <summary>One entry of a civilisation's journal.</summary>
@@ -44,7 +54,7 @@ public class JsonParser : MonoBehaviour
     {
         /// <summary>The year (game turn) it happened.</summary>
         public int year;
-        /// <summary>founding, sentence, research, discovery, word or end.</summary>
+        /// <summary>founding, sentence, research, discovery, word, event, era or end.</summary>
         public string kind;
         public string title;
         public string text;
@@ -102,6 +112,12 @@ public class JsonParser : MonoBehaviour
         /// <summary>How this civilisation came to the technology, written by the chronicler.</summary>
         [HideInInspector]
         public string story;
+        /// <summary>
+        /// Whether this civilisation trusted the player enough, when the research began, to learn one of the
+        /// technology's words: it learns it when the research ends.
+        /// </summary>
+        [HideInInspector]
+        public bool earnsWord;
     };
 
     public TechTree data;
@@ -144,6 +160,52 @@ public class JsonParser : MonoBehaviour
     public Data GetData()
     {
         return (JsonUtility.FromJson<Data>(Resources.Load<TextAsset>(_nameFile).text));
+    }
+
+    /// <summary>
+    /// A saved game brought up to the current technology tree: the techs and words are the tree's (its order,
+    /// its words and their values), with what the save knew kept (techs researched or learned, their time,
+    /// story and image words, words known). Techs and words added to the tree since are new: those of the
+    /// starting techs are known, as in a new game. Techs and words removed from the tree are dropped.
+    /// </summary>
+    public Data UpdateToCurrentTree(Data saved)
+    {
+        Data current = GetData();
+        List<Technos> savedTree = saved.TechnologyTree ?? new List<Technos>();
+        foreach (Technos tech in current.TechnologyTree)
+        {
+            bool starting = tech.dependances.Count == 0;
+            Technos old = savedTree.Find(x => x.name == tech.name);
+            if (old != null)
+            {
+                tech.useable = old.useable;
+                tech.learned = old.learned;
+                tech.time = old.time;
+                tech.imagePhrase = old.imagePhrase;
+                tech.story = old.story;
+                tech.earnsWord = old.earnsWord;
+            }
+            else if (starting)
+            {
+                tech.useable = true;
+                tech.learned = true;
+            }
+            KeepKnownWords(tech.words.subjects, old?.words.subjects, starting);
+            KeepKnownWords(tech.words.verbs, old?.words.verbs, starting);
+            KeepKnownWords(tech.words.objects, old?.words.objects, starting);
+        }
+        saved.TechnologyTree = current.TechnologyTree;
+        return saved;
+    }
+
+    /// <summary>Marks the tree's words the save knew; a word the save never had is known only in a starting tech.</summary>
+    private static void KeepKnownWords(List<Word> words, List<Word> savedWords, bool starting)
+    {
+        foreach (Word word in words)
+        {
+            Word old = savedWords?.Find(x => x.name == word.name);
+            word.useable = old != null ? old.useable : starting;
+        }
     }
 
    

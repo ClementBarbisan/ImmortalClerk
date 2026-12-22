@@ -1,0 +1,501 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+/// <summary>
+/// The lands of the continent and who holds them. The map is cut into a grid of lands; each civilisation
+/// starts with those around its city. Every few years each civilisation's leanings act on its borders:
+/// - high conquest: it conquers neighbouring lands, free or held by others;
+/// - high religion: it converts neighbouring lands, which then join it;
+/// - high social life: its trust grows (Civilisation.AddTrustBonus);
+/// - high science: others find it harder to conquer its lands.
+/// The lands are shown over the map in each civilisation's colour. Like the map, they are made anew each play.
+/// </summary>
+[RequireComponent(typeof(BiomeMap))]
+public class Territory : MonoBehaviour
+{
+    public static Territory Instance { get; private set; }
+
+    [Tooltip("Lands across the map; the rows follow the map's shape.")]
+    [Range(8, 64)] public int landsAcross = 28;
+    [Tooltip("Radius of a civilisation's first lands, as a share of the map's height.")]
+    [Range(0.02f, 0.3f)] public float startRadius = 0.09f;
+    [Tooltip("Years between two turns of the borders.")]
+    [Min(1)] public int yearsPerTurn = 10;
+    [Tooltip("A leaning from this value on is high and acts on the borders.")]
+    [Range(0f, 100f)] public float highValue = 60f;
+    [Tooltip("Chance to take a land each turn, at a leaning just high, and at 100.")]
+    public Vector2 takeChance = new Vector2(0.35f, 0.9f);
+    [Tooltip("How much of a conquest a high science stops, at a science just high, and at 100.")]
+    public Vector2 scienceDefence = new Vector2(0.4f, 0.85f);
+    [Tooltip("How much of a conversion a high religion of the land's holder stops.")]
+    [Range(0f, 1f)] public float faithDefence = 0.5f;
+    [Tooltip("Trust gained each turn by a civilisation with a high social life, at just high, and at 100.")]
+    public Vector2 trustGain = new Vector2(2f, 6f);
+    [Tooltip("The most trust a social life can add.")]
+    public float maxTrustBonus = 30f;
+    [Tooltip("Trust bonus lost each turn while social life isn't high.")]
+    public float trustDecay = 1f;
+    [Tooltip("How strongly the lands are tinted over the map.")]
+    [Range(0f, 1f)] public float tint = 0.45f;
+    [Tooltip("Seconds a land that changes hands flashes, so it can be seen happening.")]
+    public float flashSeconds = 2.5f;
+
+    private static readonly Color[] Colours =
+    {
+        new Color(0.12f, 0.45f, 0.45f), // teal
+        new Color(0.66f, 0.27f, 0.16f), // rust
+        new Color(0.80f, 0.62f, 0.18f), // gold
+        new Color(0.45f, 0.24f, 0.45f), // plum
+        new Color(0.38f, 0.50f, 0.20f), // olive
+        new Color(0.20f, 0.30f, 0.60f), // blue
+    };
+
+    private int _cols;
+    private int _rows;
+    private bool[] _isLand;
+    private Civilisation[] _owner;
+    private readonly Dictionary<Civilisation, int> _capital = new Dictionary<Civilisation, int>();
+    private readonly List<Civilisation> _civs = new List<Civilisation>();
+    private int _lastTurnYear = -1;
+    private Texture2D _texture;
+    private RawImage _overlay;
+    private BiomeMap _map;
+    /// <summary>Time left in each land's flash after it changed hands.</summary>
+    private float[] _flash;
+    private bool _flashing;
+
+    private void Awake()
+    {
+        Instance = this;
+        _map = GetComponent<BiomeMap>();
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+            Instance = null;
+        if (_texture != null)
+            Destroy(_texture);
+    }
+
+    /// <summary>True once the lands are shared out.</summary>
+    public bool Ready => _owner != null;
+
+    /// <summary>How many lands a civilisation holds.</summary>
+    public int LandsOf(Civilisation civ)
+    {
+        if (_owner == null)
+            return 0;
+        int count = 0;
+        foreach (Civilisation owner in _owner)
+            if (owner == civ)
+                count++;
+        return count;
+    }
+
+    /// <summary>The colour of a civilisation's lands.</summary>
+    public Color ColourOf(Civilisation civ)
+    {
+        int index = _civs.IndexOf(civ);
+        return Colours[(index < 0 ? 0 : index) % Colours.Length];
+    }
+
+    private void Update()
+    {
+        if (Player.Instance == null || _map == null || !_map.Ready)
+            return;
+        int year = Player.Instance.turn;
+        // Wait a year so the civilisations are placed on the map.
+        if (_owner == null)
+        {
+            if (year >= 1)
+                Build();
+            return;
+        }
+        if (year - _lastTurnYear >= yearsPerTurn)
+        {
+            _lastTurnYear = year;
+            Turn();
+        }
+        if (_flashing)
+        {
+            _flashing = false;
+            for (int i = 0; i < _flash.Length; i++)
+            {
+                if (_flash[i] <= 0f)
+                    continue;
+                _flash[i] -= Time.deltaTime;
+                _flashing |= _flash[i] > 0f;
+            }
+            Paint();
+        }
+    }
+
+    // ---------------------------------------------------------------- Setting up
+
+    private void Build()
+    {
+        Rect rect = ((RectTransform)transform).rect;
+        float aspect = rect.width > 1f && rect.height > 1f ? rect.width / rect.height : 16f / 9f;
+        _cols = landsAcross;
+        _rows = Mathf.Max(4, Mathf.RoundToInt(landsAcross / Mathf.Max(0.1f, aspect)));
+        _isLand = new bool[_cols * _rows];
+        _owner = new Civilisation[_cols * _rows];
+        _flash = new float[_cols * _rows];
+        for (int y = 0; y < _rows; y++)
+            for (int x = 0; x < _cols; x++)
+                _isLand[Index(x, y)] = !BiomeMap.IsWater(_map.BiomeAt(Centre(x, y)));
+
+        _civs.Clear();
+        _civs.AddRange(FindObjectsByType<Civilisation>(FindObjectsInactive.Include, FindObjectsSortMode.None));
+        _civs.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
+
+        // Each land near a city goes to the nearest one; the city's own land always does.
+        foreach (Civilisation civ in _civs)
+        {
+            int capital = CellAt(_map.MapPoint(civ.OpenButton.transform.position));
+            _capital[civ] = capital;
+            _isLand[capital] = true;
+        }
+        for (int i = 0; i < _owner.Length; i++)
+        {
+            if (!_isLand[i])
+                continue;
+            Civilisation nearest = null;
+            float best = startRadius;
+            foreach (Civilisation civ in _civs)
+            {
+                float distance = Distance(i, _capital[civ], aspect);
+                if (distance <= best)
+                {
+                    best = distance;
+                    nearest = civ;
+                }
+            }
+            _owner[i] = nearest;
+        }
+        foreach (Civilisation civ in _civs)
+            _owner[_capital[civ]] = civ;
+
+        _lastTurnYear = Player.Instance.turn;
+        BuildOverlay();
+        Paint();
+        foreach (Civilisation civ in _civs)
+            Debug.Log("[Lands] " + civ.DisplayName + " starts with " + LandsOf(civ) + " lands.");
+    }
+
+    private void BuildOverlay()
+    {
+        _texture = new Texture2D(_cols * PixelsPerLand, _rows * PixelsPerLand, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        // Named "Art Nouveau ..." so the theme leaves it where it is.
+        GameObject go = new GameObject("Art Nouveau lands", typeof(RectTransform), typeof(RawImage));
+        RectTransform overlay = (RectTransform)go.transform;
+        overlay.SetParent(transform, false);
+        overlay.anchorMin = Vector2.zero;
+        overlay.anchorMax = Vector2.one;
+        overlay.offsetMin = Vector2.zero;
+        overlay.offsetMax = Vector2.zero;
+        overlay.SetAsFirstSibling();
+        _overlay = go.GetComponent<RawImage>();
+        _overlay.texture = _texture;
+        _overlay.raycastTarget = false;
+    }
+
+    /// <summary>Texture pixels per land, enough for smooth, winding borders.</summary>
+    private const int PixelsPerLand = 16;
+
+    /// <summary>Which overlay pixels are over land (not sea), so only the land is tinted.</summary>
+    private bool[] _landPixel;
+    /// <summary>
+    /// The land each overlay pixel belongs to. Lands aren't squares: each has a point placed at random in
+    /// its cell, a pixel goes to the nearest point, and the pixels are first shifted by a noise, so the
+    /// borders wind like real ones.
+    /// </summary>
+    private int[] _pixelLand;
+    [Tooltip("How much the land borders wind, in lands.")]
+    [Range(0f, 1.5f)] public float borderWobble = 0.55f;
+
+    private void BuildPixelLands(int width, int height)
+    {
+        System.Random random = new System.Random(_cols * 7919 + _rows);
+        Vector2[] seeds = new Vector2[_cols * _rows];
+        for (int i = 0; i < seeds.Length; i++)
+            seeds[i] = new Vector2(i % _cols + 0.2f + 0.6f * (float)random.NextDouble(),
+                                   i / _cols + 0.2f + 0.6f * (float)random.NextDouble());
+        float noiseX = random.Next(0, 1000), noiseY = random.Next(0, 1000);
+        _pixelLand = new int[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                // In land units: one land is 1 x 1.
+                float u = (x + 0.5f) / PixelsPerLand;
+                float v = (y + 0.5f) / PixelsPerLand;
+                float wu = u + borderWobble * (Wobble(u * 0.7f + noiseX, v * 0.7f) +
+                                               0.5f * Wobble(u * 1.9f + noiseX, v * 1.9f + 50f));
+                float wv = v + borderWobble * (Wobble(u * 0.7f, v * 0.7f + noiseY) +
+                                               0.5f * Wobble(u * 1.9f + 50f, v * 1.9f + noiseY));
+                int cx = Mathf.Clamp(Mathf.FloorToInt(wu), 0, _cols - 1);
+                int cy = Mathf.Clamp(Mathf.FloorToInt(wv), 0, _rows - 1);
+                int best = Index(cx, cy);
+                float bestDistance = float.MaxValue;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int nx = cx + dx, ny = cy + dy;
+                        if (nx < 0 || ny < 0 || nx >= _cols || ny >= _rows)
+                            continue;
+                        float distance = (seeds[Index(nx, ny)] - new Vector2(wu, wv)).sqrMagnitude;
+                        if (distance < bestDistance)
+                        {
+                            bestDistance = distance;
+                            best = Index(nx, ny);
+                        }
+                    }
+                }
+                _pixelLand[y * width + x] = best;
+            }
+        }
+    }
+
+    /// <summary>Smooth noise from -0.5 to 0.5.</summary>
+    private static float Wobble(float x, float y)
+    {
+        return Mathf.PerlinNoise(x, y) - 0.5f;
+    }
+
+    private void Paint()
+    {
+        if (_texture == null)
+            return;
+        int width = _cols * PixelsPerLand;
+        int height = _rows * PixelsPerLand;
+        if (_landPixel == null)
+        {
+            _landPixel = new bool[width * height];
+            for (int y = 0; y < height; y++)
+                for (int x = 0; x < width; x++)
+                    _landPixel[y * width + x] =
+                        !BiomeMap.IsWater(_map.BiomeAt(new Vector2((x + 0.5f) / width, (y + 0.5f) / height)));
+            BuildPixelLands(width, height);
+        }
+
+        // The holder of each pixel: its land's holder, on land only.
+        Civilisation[] holder = new Civilisation[width * height];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+                if (_landPixel[y * width + x])
+                    holder[y * width + x] = _owner[_pixelLand[y * width + x]];
+
+        Color[] pixels = new Color[width * height];
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int p = y * width + x;
+                Civilisation owner = holder[p];
+                if (owner == null)
+                    continue;
+                int land = _pixelLand[p];
+                // A border where a neighbouring pixel (up to 2 away) is held by someone else, or no one,
+                // except the sea: the coast is border enough.
+                bool edge = false;
+                for (int d = 1; d <= 2 && !edge; d++)
+                {
+                    edge = Differs(holder, x - d, y, width, height, owner) ||
+                           Differs(holder, x + d, y, width, height, owner) ||
+                           Differs(holder, x, y - d, width, height, owner) ||
+                           Differs(holder, x, y + d, width, height, owner);
+                }
+                Color colour;
+                if (edge)
+                {
+                    colour = Color.Lerp(ColourOf(owner), Color.black, 0.25f);
+                    colour.a = owner.done ? 0.4f : 0.95f;
+                }
+                else
+                {
+                    colour = ColourOf(owner);
+                    // A civilisation that turned away fades.
+                    colour.a = owner.done ? tint * 0.4f : tint;
+                }
+                if (_flash[land] > 0f)
+                {
+                    // A land that just changed hands pulses bright in its new colour.
+                    float pulse = Mathf.Abs(Mathf.Sin(_flash[land] * Mathf.PI * 2f)) *
+                                  Mathf.Clamp01(_flash[land] / flashSeconds + 0.3f);
+                    colour = Color.Lerp(colour, Color.white, pulse * 0.6f);
+                    colour.a = Mathf.Lerp(colour.a, 0.95f, pulse);
+                }
+                pixels[p] = colour;
+            }
+        }
+        _texture.SetPixels(pixels);
+        _texture.Apply();
+    }
+
+    /// <summary>True if the pixel at x, y is land held by someone other than owner (or by no one).</summary>
+    private bool Differs(Civilisation[] holder, int x, int y, int width, int height, Civilisation owner)
+    {
+        if (x < 0 || y < 0 || x >= width || y >= height)
+            return false;
+        int p = y * width + x;
+        return _landPixel[p] && holder[p] != owner;
+    }
+
+    // ---------------------------------------------------------------- Turns
+
+    private void Turn()
+    {
+        List<Civilisation> order = new List<Civilisation>(_civs);
+        // A different order each turn, so no one always moves first.
+        for (int i = order.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            (order[i], order[j]) = (order[j], order[i]);
+        }
+        bool changed = false;
+        foreach (Civilisation civ in order)
+        {
+            if (civ == null || civ.done)
+                continue;
+            Vector4 values = civ.Values;
+            if (values.w >= highValue)
+                changed |= Expand(civ, values.w, true);
+            if (values.x >= highValue)
+                changed |= Expand(civ, values.x, false);
+            if (values.y >= highValue)
+                civ.AddTrustBonus(Mathf.Lerp(trustGain.x, trustGain.y, Strength(values.y)), maxTrustBonus);
+            else
+                civ.AddTrustBonus(-trustDecay, maxTrustBonus);
+        }
+        if (changed)
+            Paint();
+    }
+
+    /// <summary>How far past high a leaning is, from 0 (just high) to 1 (100).</summary>
+    private float Strength(float value)
+    {
+        return Mathf.Clamp01((value - highValue) / Mathf.Max(1f, 100f - highValue));
+    }
+
+    /// <summary>
+    /// Tries to take one land next to the civilisation's own: by conquest (stopped by the holder's science)
+    /// or by conversion (stopped by the holder's religion). Lands held by others come first; allies' lands
+    /// are never taken. At war, a civilisation that can cross the sea (Diplomacy) also reaches its enemies'
+    /// lands far away, and goes for them first.
+    /// </summary>
+    private bool Expand(Civilisation civ, float value, bool conquest)
+    {
+        List<int> held = new List<int>();
+        List<int> free = new List<int>();
+        List<int> enemy = new List<int>();
+        bool overseas = conquest && Diplomacy.Instance != null && Diplomacy.Instance.CanSendExpeditions(civ);
+        for (int i = 0; i < _owner.Length; i++)
+        {
+            if (!_isLand[i] || _owner[i] == civ || Diplomacy.AreAllies(civ, _owner[i]))
+                continue;
+            bool borders = Borders(i, civ);
+            if (conquest && _owner[i] != null && !IsCapital(i) && Diplomacy.AtWar(civ, _owner[i]) &&
+                (borders || overseas))
+                enemy.Add(i);
+            if (!borders)
+                continue;
+            if (_owner[i] == null)
+                free.Add(i);
+            else if (!IsCapital(i))
+                held.Add(i);
+        }
+        // At war, the enemy's lands come first.
+        if (enemy.Count > 0)
+        {
+            held = enemy;
+            free.Clear();
+        }
+        if (held.Count == 0 && free.Count == 0)
+            return false;
+
+        // Conquest goes for others' lands when there are any; faith spreads to whatever is nearest.
+        int target = conquest && held.Count > 0 || free.Count == 0
+            ? held[Random.Range(0, held.Count)]
+            : (held.Count > 0 && Random.value < 0.5f ? held[Random.Range(0, held.Count)] : free[Random.Range(0, free.Count)]);
+        Civilisation holder = _owner[target];
+
+        float chance = Mathf.Lerp(takeChance.x, takeChance.y, Strength(value));
+        if (holder != null && !holder.done)
+        {
+            Vector4 defence = holder.Values;
+            if (conquest && defence.z >= highValue)
+                chance *= 1f - Mathf.Lerp(scienceDefence.x, scienceDefence.y, Strength(defence.z));
+            if (!conquest && defence.x >= highValue)
+                chance *= 1f - faithDefence;
+        }
+        if (Random.value > chance)
+        {
+            if (holder != null && conquest)
+                Debug.Log("[Lands] " + holder.DisplayName + " holds off " + civ.DisplayName + "'s armies.");
+            return false;
+        }
+
+        // Taking a land by force from a people they aren't at war with starts a war.
+        if (conquest && holder != null && !holder.done && !Diplomacy.AtWar(civ, holder) && Diplomacy.Instance != null)
+            Diplomacy.Instance.DeclareWar(civ, holder,
+                "Their armies crossed into the lands of the " + holder.DisplayName + " people.");
+        _owner[target] = civ;
+        _flash[target] = flashSeconds;
+        _flashing = true;
+        civ.GainedLand(holder, conquest);
+        if (holder != null)
+            holder.LostLand(civ, conquest);
+        else
+            Debug.Log("[Lands] " + civ.DisplayName + (conquest ? " conquers" : " converts") + " a free land (" +
+                      _map.BiomeAt(Centre(target % _cols, target / _cols)) + ").");
+        return true;
+    }
+
+    private bool IsCapital(int cell)
+    {
+        foreach (int capital in _capital.Values)
+            if (capital == cell)
+                return true;
+        return false;
+    }
+
+    /// <summary>True if one of the cell's four neighbours belongs to civ.</summary>
+    private bool Borders(int cell, Civilisation civ)
+    {
+        int x = cell % _cols;
+        int y = cell / _cols;
+        return (x > 0 && _owner[cell - 1] == civ) || (x < _cols - 1 && _owner[cell + 1] == civ) ||
+               (y > 0 && _owner[cell - _cols] == civ) || (y < _rows - 1 && _owner[cell + _cols] == civ);
+    }
+
+    // ---------------------------------------------------------------- Grid
+
+    private int Index(int x, int y) => y * _cols + x;
+
+    private Vector2 Centre(int x, int y) => new Vector2((x + 0.5f) / _cols, (y + 0.5f) / _rows);
+
+    private int CellAt(Vector2 point)
+    {
+        int x = Mathf.Clamp(Mathf.FloorToInt(point.x * _cols), 0, _cols - 1);
+        int y = Mathf.Clamp(Mathf.FloorToInt(point.y * _rows), 0, _rows - 1);
+        return Index(x, y);
+    }
+
+    /// <summary>Distance between two cells' centres, in shares of the map's height.</summary>
+    private float Distance(int a, int b, float aspect)
+    {
+        Vector2 pa = Centre(a % _cols, a / _cols);
+        Vector2 pb = Centre(b % _cols, b / _cols);
+        Vector2 delta = pa - pb;
+        delta.x *= aspect;
+        return delta.magnitude;
+    }
+}

@@ -53,6 +53,14 @@ public class Civilisation : MonoBehaviour
     private readonly List<JsonParser.Technos> _chronicle = new List<JsonParser.Technos>();
     /// <summary>This civilisation's journal: its story and discoveries, year by year.</summary>
     private CivilisationJournal _journal;
+    [Header("Ages")]
+    [Tooltip("Years between two of the chronicler's age stories, which tell how life changed with the sliders.")]
+    [SerializeField] private int _yearsPerAge = 60;
+    [Tooltip("A slider moving this much since the latest age story brings the next one earlier.")]
+    [SerializeField] private float _ageShift = 15f;
+    [Tooltip("The fewest years between two age stories, even when the sliders move a lot.")]
+    [SerializeField] private int _minYearsPerAge = 20;
+    private bool _writingAge;
     private readonly Dictionary<string, Sprite> _techSprites = new Dictionary<string, Sprite>();
     private readonly Dictionary<string, Sprite> _wordSprites = new Dictionary<string, Sprite>();
     private const string WordFolder = "_words";
@@ -148,12 +156,12 @@ public class Civilisation : MonoBehaviour
                 _social.value = PlayerPrefs.GetFloat("social" + gameObject.name);
             if (PlayerPrefs.HasKey("conquest" + gameObject.name))
                 _conquest.value = PlayerPrefs.GetFloat("conquest" + gameObject.name);
-            data = JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(Player.SavePath(gameObject.name)));
+            // Brought up to the current tree, so techs and words added since the save are there.
+            data = JsonParser.Instance.UpdateToCurrentTree(
+                JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(Player.SavePath(gameObject.name))));
         }
         _currentValues = new Vector4(_religion.value, _social.value, _science.value, _conquest.value);
-        _trustIndice.value = 100f - (Mathf.Max(Mathf.Max(_religion.value, _social.value),
-                                         Mathf.Max(_science.value, _conquest.value)) -
-                                     Mathf.Min(Mathf.Min(_religion.value, _social.value), Mathf.Min(_science.value, _conquest.value)));
+        _trustIndice.value = ComputeNextTrustIndice();
 
         _subjects = GetComponentInChildren<Subjects>();
         _objects = GetComponentInChildren<Objects>();
@@ -349,6 +357,8 @@ public class Civilisation : MonoBehaviour
         Transform open = _open.transform;
         // Room under each picture of the word lists for its name.
         Word.MakeRoomForCaptions(open);
+        // The word lists and pickers scroll when there are more pictures than fit.
+        Word.MakeScrollable(transform);
         PlaceIn(open.Find("Subjects"), LeftColumn, MiddleRow);
         PlaceIn(open.Find("Verbs"), MiddleColumn, MiddleRow);
         PlaceIn(open.Find("Objects"), RightColumn, MiddleRow);
@@ -610,7 +620,8 @@ public class Civilisation : MonoBehaviour
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
             values = _imageGenerator.DescribeLeanings(_currentValues),
             technology = technology,
-            words = words
+            words = words,
+            year = Player.Instance != null ? Player.Instance.turn : -1
         };
     }
 
@@ -641,11 +652,20 @@ public class Civilisation : MonoBehaviour
                     tmpStructPlayer.learned = true;
                     Player.Instance.data.TechnologyTree[i] = tmpStructPlayer;
                     data.TechnologyTree[i] = tech;
+                    // The word the research brings comes now, with the technology.
+                    string newWord = LearnDiscoveryWord(tech);
                     RefreshWordLists();
                     int since = _journal != null ? _journal.ResearchYear(tech.name) : -1;
-                    _journal?.Add("discovery", "Discovered " + tech.name,
-                        since >= 0 ? "It took them " + (Player.Instance.turn - since) + " years, since year " + since + "." : "",
-                        tech.name);
+                    string took = since >= 0
+                        ? "It took them " + (Player.Instance.turn - since) + " years, since year " + since + ". "
+                        : "";
+                    _journal?.Add("discovery", "Discovered " + tech.name, took + DiscoveryWords(tech), tech.name);
+                    if (newWord != null)
+                        _journal?.Add("word", "Learned the word \"" + newWord + "\"",
+                            "It came with the discovery of " + tech.name +
+                            (string.IsNullOrEmpty(tech.imagePhrase)
+                                ? "."
+                                : ", taught by the sentence \"" + tech.imagePhrase + "\"."), null, newWord);
                     if (tech.name == "aerospatial")
                         Player.Instance.Done("End");
                 }
@@ -656,6 +676,25 @@ public class Civilisation : MonoBehaviour
             }
         }
         UpdateResearchPanel();
+    }
+
+    /// <summary>
+    /// For a discovery's journal entry: the words that taught the technology, and its words this
+    /// civilisation can now use in its category.
+    /// </summary>
+    private static string DiscoveryWords(JsonParser.Technos tech)
+    {
+        StringBuilder text = new StringBuilder();
+        if (!string.IsNullOrEmpty(tech.imagePhrase))
+            text.Append("They were taught it with the words <b>").Append(tech.imagePhrase).Append("</b>. ");
+        List<string> known = new List<string>();
+        foreach (List<JsonParser.Word> words in new[] { tech.words.subjects, tech.words.verbs, tech.words.objects })
+            foreach (JsonParser.Word word in words)
+                if (word.useable)
+                    known.Add(word.name);
+        if (known.Count > 0)
+            text.Append("Its words they can now use: <b>").Append(CivilisationJournal.JoinAnd(known)).Append("</b>.");
+        return text.ToString().Trim();
     }
 
     public void ExecuteResult()
@@ -701,34 +740,18 @@ public class Civilisation : MonoBehaviour
 
         List<string> sentence = GetSentenceWords();
         RememberStyleWords(sentence);
-        string newWord = null;
         if (_techFound)
         {
-            HashSet<string> usableBefore = UsableWords();
-            if (_trustIndice.value > 50f)
-            {
-                if (tmpStruct.words.subjects.Count > 0)
-                    LearnNextWord(tmpStruct.words.subjects);
-                else if (tmpStruct.words.verbs.Count > 0)
-                    LearnNextWord(tmpStruct.words.verbs);
-                else if (tmpStruct.words.objects.Count > 0)
-                    LearnNextWord(tmpStruct.words.objects);
-            }
+            // The word it brings is learned when the research ends (AddTurn), not now: only whether they
+            // trust the player enough to learn one is decided here.
+            tmpStruct.earnsWord = _trustIndice.value > 50f;
             data.TechnologyTree[techIndex] = tmpStruct;
             // Uses the values just updated by these words, so the image reflects how the tech was learned.
-            foreach (string word in UsableWords())
-            {
-                if (!usableBefore.Contains(word))
-                    newWord = word;
-            }
             RequestTechImage(tmpStruct, wordTechs, GetWordPhrase(), sentence);
             UpdateResearchPanel();
         }
-        // Only this civilisation knows the new word: it paints it over its own images of this sentence.
-        if (newWord != null)
-            PaintLearnedWord(newWord, data.TechnologyTree[techIndex].name, sentence);
         WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
-            valuesBefore, newWord);
+            valuesBefore);
         UpdateValueEvents();
 
         if (_trustIndice.value < 2f)
@@ -835,6 +858,88 @@ public class Civilisation : MonoBehaviour
                 Debug.Log("[Events] " + DisplayName + " leaves " + e.title + " (" + e.gauge + " " + value.ToString("0") + ").");
             }
         }
+    }
+
+    /// <summary>
+    /// Starts the chronicler's next age story once enough years have passed since the latest one, or fewer
+    /// years if the sliders moved a lot.
+    /// </summary>
+    private void CheckAge()
+    {
+        if (done || _writingAge || _journal == null || Player.Instance == null)
+            return;
+        int year = Player.Instance.turn;
+        if (data.lastEraYear == 0 && data.eraValues == Vector4.zero)
+        {
+            // The first check (or a save from before ages): the chronicle starts from now.
+            data.lastEraYear = Mathf.Max(1, year);
+            data.eraValues = _currentValues;
+            return;
+        }
+        int years = year - data.lastEraYear;
+        if (years < 0)
+        {
+            data.lastEraYear = Mathf.Max(1, year);
+            return;
+        }
+        float moved = 0f;
+        for (int i = 0; i < 4; i++)
+            moved = Mathf.Max(moved, Mathf.Abs(_currentValues[i] - data.eraValues[i]));
+        if (years >= _yearsPerAge || (years >= _minYearsPerAge && moved >= _ageShift))
+            StartCoroutine(WriteAge(year, years));
+    }
+
+    /// <summary>
+    /// Has the chronicler tell how this civilisation's life changed over the past years, following its sliders
+    /// now and how they moved, its events and discoveries, and writes it in the journal.
+    /// </summary>
+    private IEnumerator WriteAge(int year, int years)
+    {
+        _writingAge = true;
+        Vector4 before = data.eraValues;
+        int since = data.lastEraYear;
+        data.lastEraYear = year;
+        data.eraValues = _currentValues;
+
+        StoryInterpreter.Context context = BuildStoryContext("", "");
+        context.values += " Out of 100: religion " + Mathf.RoundToInt(_currentValues.x) +
+                          ", social life " + Mathf.RoundToInt(_currentValues.y) +
+                          ", science " + Mathf.RoundToInt(_currentValues.z) +
+                          ", conquest " + Mathf.RoundToInt(_currentValues.w) + ".";
+        List<string> discoveries = new List<string>();
+        List<string> ages = new List<string>();
+        foreach (JsonParser.JournalEntry entry in data.journal ?? new List<JsonParser.JournalEntry>())
+        {
+            if (entry.kind == "discovery" && entry.year >= since && !string.IsNullOrEmpty(entry.tech))
+                discoveries.Add(entry.tech);
+            else if (entry.kind == "era" && !string.IsNullOrEmpty(entry.text))
+                ages.Add(entry.title + ": " + entry.text);
+        }
+        // The chronicle so far: the latest ages, then the latest discoveries' stories.
+        for (int i = Mathf.Max(0, ages.Count - 2); i < ages.Count; i++)
+            context.history.Add(ages[i]);
+        for (int i = Mathf.Max(0, _chronicle.Count - 2); i < _chronicle.Count; i++)
+            context.history.Add(_chronicle[i].name + ": " + _chronicle[i].story);
+        List<string> events = new List<string>();
+        foreach (string id in data.activeEvents ?? new List<string>())
+        {
+            ValueEvents.ValueEvent e = ValueEvents.Find(id);
+            if (e != null)
+                events.Add(e.title);
+        }
+        string shift = CivilisationJournal.DescribeShift(before, _currentValues);
+
+        StoryInterpreter.Era era = null;
+        yield return _storyInterpreter.DescribeEra(context, years, shift, events, discoveries, DescribeLands(),
+            written => era = written);
+        _writingAge = false;
+        if (era == null || done)
+            yield break;
+        string title = string.IsNullOrWhiteSpace(era.title) ? "A new age" : era.title.Trim();
+        _journal.Add("era", title, era.story.Trim());
+        Notifications.Instance.AddText(DisplayName + " : " + title + ".");
+        Debug.Log("[Chronicle] " + DisplayName + ", year " + year + " — " + title + ": " + era.story +
+                  "\nValues: " + context.values + (shift != null ? " (" + shift + ")" : ""));
     }
 
     /// <summary>"The words of science are forbidden (measure, doubt...)", with words this civilisation knows.</summary>
@@ -1054,10 +1159,90 @@ public class Civilisation : MonoBehaviour
 
     private float ComputeNextTrustIndice()
     {
-        return (100f - (Mathf.Max(Mathf.Max(_currentValues.x, _currentValues.y),
-                            Mathf.Max(_currentValues.z, _currentValues.w)) -
-                        Mathf.Min(Mathf.Min(_currentValues.x, _currentValues.y),
-                            Mathf.Min(_currentValues.z, _currentValues.w))));
+        float balance = 100f - (Mathf.Max(Mathf.Max(_currentValues.x, _currentValues.y),
+                                    Mathf.Max(_currentValues.z, _currentValues.w)) -
+                                Mathf.Min(Mathf.Min(_currentValues.x, _currentValues.y),
+                                    Mathf.Min(_currentValues.z, _currentValues.w)));
+        return Mathf.Clamp(balance + data.trustBonus, 0f, 100f);
+    }
+
+    // ---------------------------------------------------------------- Lands
+
+    /// <summary>The leanings: religion, social life, science, conquest (0 to 100).</summary>
+    public Vector4 Values => _currentValues;
+
+    /// <summary>Lands taken and lost since the latest age story, for the chronicler.</summary>
+    private int _landsConquered, _landsConverted, _landsLost;
+
+    /// <summary>Adds trust from a high social life (or takes some back), the bonus kept between 0 and max.</summary>
+    public void AddTrustBonus(float delta, float max)
+    {
+        float bonus = Mathf.Clamp(data.trustBonus + delta, 0f, max);
+        if (Mathf.Approximately(bonus, data.trustBonus))
+            return;
+        bool firstBoost = data.trustBonus <= 0f && bonus > 0f;
+        data.trustBonus = bonus;
+        _trustIndice.value = ComputeNextTrustIndice();
+        if (firstBoost)
+            Notifications.Instance.AddText(DisplayName + " : their people live in harmony - trust grows.");
+    }
+
+    /// <summary>Writes an entry in this civilisation's journal (for Diplomacy and Territory).</summary>
+    public void Chronicle(string kind, string title, string text)
+    {
+        _journal?.Add(kind, title, text);
+    }
+
+    /// <summary>Called by Territory when this civilisation takes a land, from holder (null: a free land).</summary>
+    public void GainedLand(Civilisation holder, bool conquest)
+    {
+        if (conquest)
+            _landsConquered++;
+        else
+            _landsConverted++;
+        if (holder == null)
+            return;
+        string how = conquest ? " conquers a land of " : " converts a land of ";
+        Notifications.Instance.AddText(DisplayName + how + holder.DisplayName + ".");
+        if (_journal != null)
+            _journal.Add(conquest ? "conquest" : "conversion",
+                conquest ? "A land conquered" : "A land converted",
+                conquest
+                    ? "Their armies took a land from " + holder.DisplayName + "."
+                    : "Their faith won over a land of " + holder.DisplayName + ", which joined them.");
+        Debug.Log("[Lands] " + DisplayName + how + holder.DisplayName + " (" + LandCount() + " lands).");
+    }
+
+    /// <summary>Called by Territory when another civilisation takes one of this civilisation's lands.</summary>
+    public void LostLand(Civilisation taker, bool conquest)
+    {
+        _landsLost++;
+        if (_journal != null)
+            _journal.Add("loss", "A land lost",
+                conquest
+                    ? "The armies of " + taker.DisplayName + " took one of their lands."
+                    : "One of their lands turned to the faith of " + taker.DisplayName + " and left them.");
+    }
+
+    private int LandCount()
+    {
+        return Territory.Instance != null ? Territory.Instance.LandsOf(this) : 0;
+    }
+
+    /// <summary>The lands for the chronicler: how many they hold and what changed since the latest age.</summary>
+    private string DescribeLands()
+    {
+        if (Territory.Instance == null)
+            return null;
+        List<string> changes = new List<string>();
+        if (_landsConquered > 0) changes.Add(_landsConquered + " conquered");
+        if (_landsConverted > 0) changes.Add(_landsConverted + " won by their faith");
+        if (_landsLost > 0) changes.Add(_landsLost + " lost to neighbours");
+        _landsConquered = _landsConverted = _landsLost = 0;
+        string relations = Diplomacy.Describe(this);
+        return "They hold " + LandCount() + " lands" +
+               (changes.Count > 0 ? " (" + string.Join(", ", changes) + ")." : ", as before.") +
+               (relations != null ? " " + relations : "");
     }
 
     // ---------------------------------------------------------------- Journal
@@ -1067,7 +1252,7 @@ public class Civilisation : MonoBehaviour
     /// they knew), or why nothing came of it, how their leanings moved, and the word it taught them.
     /// </summary>
     private void WriteSentenceInJournal(List<string> sentence, List<string> wordTechs, JsonParser.Technos tech,
-        string knownTech, Vector4 valuesBefore, string newWord)
+        string knownTech, Vector4 valuesBefore)
     {
         if (_journal == null)
             return;
@@ -1108,14 +1293,43 @@ public class Civilisation : MonoBehaviour
         string shift = CivilisationJournal.DescribeShift(valuesBefore, _currentValues);
         if (shift != null)
             text.Append(" Their leanings moved: ").Append(shift).Append('.');
-        if (tech != null && newWord == null && _trustIndice.value <= 50f)
+        if (tech != null && !tech.earnsWord)
             text.Append(" They didn't trust you enough to take a new word from it (trust ")
                 .Append(Mathf.RoundToInt(_trustIndice.value)).Append("%).");
+        else if (tech != null)
+            text.Append(" Once they master it, they will learn one of its words.");
         _journal.Add(kind, title, text.ToString(), tech != null ? tech.name : null);
+    }
 
-        if (newWord != null && tech != null)
-            _journal.Add("word", "Learned the word \"" + newWord + "\"",
-                "It came with the research of " + tech.name + ", from the sentence " + said + ".", null, newWord);
+    /// <summary>
+    /// When a research ends: if they trusted the player enough when it began, the civilisation learns the
+    /// technology's next word and paints it over its images of the sentence that taught it.
+    /// Returns the word, or null.
+    /// </summary>
+    private string LearnDiscoveryWord(JsonParser.Technos tech)
+    {
+        if (!tech.earnsWord)
+            return null;
+        tech.earnsWord = false;
+        HashSet<string> usableBefore = UsableWords();
+        if (tech.words.subjects.Count > 0)
+            LearnNextWord(tech.words.subjects);
+        else if (tech.words.verbs.Count > 0)
+            LearnNextWord(tech.words.verbs);
+        else if (tech.words.objects.Count > 0)
+            LearnNextWord(tech.words.objects);
+        string newWord = null;
+        foreach (string word in UsableWords())
+            if (!usableBefore.Contains(word))
+                newWord = word;
+        if (newWord == null)
+            return null;
+        List<string> sentence = string.IsNullOrEmpty(tech.imagePhrase)
+            ? new List<string>()
+            : new List<string>(tech.imagePhrase.Split(' '));
+        // Only this civilisation knows the new word: it paints it over its own images of this sentence.
+        PaintLearnedWord(newWord, tech.name, sentence);
+        return newWord;
     }
 
     private string WhyTheyLeft(string reason)
@@ -1191,6 +1405,8 @@ public class Civilisation : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
+        CheckAge();
+
         // RaycastHit2D hit = Physics2D.Raycast(Input.mousePosition, Vector2.zero);
         // if (hit && hit.collider.CompareTag("Civilisation") && (hit.collider.gameObject == _openButton || hit.collider.gameObject == _panelAbstract))
         // {

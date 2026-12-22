@@ -19,6 +19,12 @@ public class CivilisationSpawner : MonoBehaviour
         if (map == null)
             map = _background.AddComponent<BiomeMap>();
         map.Generate();
+        // The lands each civilisation holds, shown over the map.
+        if (map.GetComponent<Territory>() == null)
+            map.gameObject.AddComponent<Territory>();
+        // Expeditions, alliances and wars, once ships or flight are known.
+        if (map.GetComponent<Diplomacy>() == null)
+            map.gameObject.AddComponent<Diplomacy>();
         var spots = map.PickSettlements(_maxCiv, _margin, _minDistance);
 
         for (int i = 0; i < _maxCiv; i++)

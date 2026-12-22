@@ -122,7 +122,8 @@ public class Player : MonoBehaviour
         {
             if (PlayerPrefs.HasKey("year"))
                 _turns = PlayerPrefs.GetInt("year");
-            data = JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(SavePath(gameObject.name)));
+            data = JsonParser.Instance.UpdateToCurrentTree(
+                JsonUtility.FromJson<JsonParser.Data>(File.ReadAllText(SavePath(gameObject.name))));
             // lastTurn isn't saved: count the first delay from the loaded year, not from year 0.
             lastTurn = (int)_turns;
             _turnPast = RandomYears(loadedKeeperDelay);

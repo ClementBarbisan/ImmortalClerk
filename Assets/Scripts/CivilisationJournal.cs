@@ -122,9 +122,25 @@ public class CivilisationJournal : MonoBehaviour
         // A discovery shows the chronicler's story of it, written when its research began.
         JsonParser.Technos tech = _civ.data.TechnologyTree.Find(x => x.name == entry.tech);
         string story = tech != null && !string.IsNullOrEmpty(tech.story)
-            ? "<i>" + tech.story + "</i>"
+            ? "<i>" + HighlightWords(tech.story, tech.imagePhrase) + "</i>"
             : "<i>The chronicler is still writing how it happened...</i>";
         return story + "\n" + entry.text;
+    }
+
+    /// <summary>The story with the words that taught the technology in bold (as whole words, any case).</summary>
+    private static string HighlightWords(string story, string phrase)
+    {
+        if (string.IsNullOrEmpty(phrase))
+            return story;
+        foreach (string word in phrase.Split(' '))
+        {
+            if (word.Length == 0)
+                continue;
+            story = System.Text.RegularExpressions.Regex.Replace(story,
+                "\\b" + System.Text.RegularExpressions.Regex.Escape(word) + "\\w*",
+                "<b>$0</b>", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        }
+        return story;
     }
 
     private Sprite Picture(JsonParser.JournalEntry entry)
