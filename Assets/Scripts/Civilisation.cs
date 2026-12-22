@@ -53,6 +53,8 @@ public class Civilisation : MonoBehaviour
     private readonly List<JsonParser.Technos> _chronicle = new List<JsonParser.Technos>();
     /// <summary>This civilisation's journal: its story and discoveries, year by year.</summary>
     private CivilisationJournal _journal;
+    [Tooltip("How much a sentence moves the gauges: its words' values times the trust, times this.")]
+    [SerializeField, Range(0.5f, 3f)] private float _valueImpact = 2.5f;
     [Header("Ages")]
     [Tooltip("Years between two of the chronicler's age stories, which tell how life changed with the sliders.")]
     [SerializeField] private int _yearsPerAge = 60;
@@ -653,14 +655,14 @@ public class Civilisation : MonoBehaviour
                     Player.Instance.data.TechnologyTree[i] = tmpStructPlayer;
                     data.TechnologyTree[i] = tech;
                     // The word the research brings comes now, with the technology.
-                    string newWord = LearnDiscoveryWord(tech);
+                    List<string> newWords = LearnDiscoveryWords(tech);
                     RefreshWordLists();
                     int since = _journal != null ? _journal.ResearchYear(tech.name) : -1;
                     string took = since >= 0
                         ? "It took them " + (Player.Instance.turn - since) + " years, since year " + since + ". "
                         : "";
                     _journal?.Add("discovery", "Discovered " + tech.name, took + DiscoveryWords(tech), tech.name);
-                    if (newWord != null)
+                    foreach (string newWord in newWords)
                         _journal?.Add("word", "Learned the word \"" + newWord + "\"",
                             "It came with the discovery of " + tech.name +
                             (string.IsNullOrEmpty(tech.imagePhrase)
@@ -728,7 +730,7 @@ public class Civilisation : MonoBehaviour
         }
 
         Vector4 valuesBefore = _currentValues;
-        _currentValues += Vector4.Scale((tmpObject + tmpVerb), tmpSubject * (_trustIndice.value / 100f));
+        _currentValues += Vector4.Scale((tmpObject + tmpVerb), tmpSubject * (_trustIndice.value / 100f * _valueImpact));
         _religion.value = _currentValues.x;
         _social.value = _currentValues.y;
         _science.value = _currentValues.z;
@@ -1294,42 +1296,41 @@ public class Civilisation : MonoBehaviour
         if (shift != null)
             text.Append(" Their leanings moved: ").Append(shift).Append('.');
         if (tech != null && !tech.earnsWord)
-            text.Append(" They didn't trust you enough to take a new word from it (trust ")
-                .Append(Mathf.RoundToInt(_trustIndice.value)).Append("%).");
+            text.Append(" Once they master it, they will learn one of its words; they didn't trust you enough " +
+                        "to take a second (trust ").Append(Mathf.RoundToInt(_trustIndice.value)).Append("%).");
         else if (tech != null)
-            text.Append(" Once they master it, they will learn one of its words.");
+            text.Append(" Once they master it, they will learn two of its words.");
         _journal.Add(kind, title, text.ToString(), tech != null ? tech.name : null);
     }
 
     /// <summary>
-    /// When a research ends: if they trusted the player enough when it began, the civilisation learns the
-    /// technology's next word and paints it over its images of the sentence that taught it.
-    /// Returns the word, or null.
+    /// When a research ends, the civilisation learns the technology's first word it doesn't know, so the
+    /// new category always shows in its lists; if they trusted the player enough when the research began,
+    /// they learn a second one. Each is painted over this civilisation's images of the sentence that taught
+    /// the technology. Returns the words learned.
     /// </summary>
-    private string LearnDiscoveryWord(JsonParser.Technos tech)
+    private List<string> LearnDiscoveryWords(JsonParser.Technos tech)
     {
-        if (!tech.earnsWord)
-            return null;
+        List<string> learned = new List<string>();
+        int count = tech.earnsWord ? 2 : 1;
         tech.earnsWord = false;
-        HashSet<string> usableBefore = UsableWords();
-        if (tech.words.subjects.Count > 0)
-            LearnNextWord(tech.words.subjects);
-        else if (tech.words.verbs.Count > 0)
-            LearnNextWord(tech.words.verbs);
-        else if (tech.words.objects.Count > 0)
-            LearnNextWord(tech.words.objects);
-        string newWord = null;
-        foreach (string word in UsableWords())
-            if (!usableBefore.Contains(word))
-                newWord = word;
-        if (newWord == null)
-            return null;
+        List<JsonParser.Word> words = tech.words.subjects.Count > 0 ? tech.words.subjects
+            : tech.words.verbs.Count > 0 ? tech.words.verbs : tech.words.objects;
+        for (int n = 0; n < count; n++)
+        {
+            JsonParser.Word next = words.Find(x => !x.useable);
+            if (next == null)
+                break;
+            LearnNextWord(words);
+            learned.Add(next.name);
+        }
         List<string> sentence = string.IsNullOrEmpty(tech.imagePhrase)
             ? new List<string>()
             : new List<string>(tech.imagePhrase.Split(' '));
-        // Only this civilisation knows the new word: it paints it over its own images of this sentence.
-        PaintLearnedWord(newWord, tech.name, sentence);
-        return newWord;
+        // Only this civilisation knows the new words: it paints them over its own images of this sentence.
+        foreach (string word in learned)
+            PaintLearnedWord(word, tech.name, sentence);
+        return learned;
     }
 
     private string WhyTheyLeft(string reason)
@@ -1447,10 +1448,10 @@ public class Civilisation : MonoBehaviour
         if (tmpObject != Vector4.zero || tmpVerb != Vector4.zero || tmpSubject != Vector4.zero)
         {
             float tmpValue = _trustIndice.value;
-            _religion.value = _currentValues.x + (tmpObject.x + tmpVerb.x) * (tmpSubject.x * (tmpValue / 100f));
-            _social.value = _currentValues.y + (tmpObject.y + tmpVerb.y) * (tmpSubject.y * (tmpValue / 100f));
-            _science.value = _currentValues.z + (tmpObject.z + tmpVerb.z) * (tmpSubject.z * (tmpValue / 100f));
-            _conquest.value = _currentValues.w + (tmpObject.w + tmpVerb.w) * (tmpSubject.w * (tmpValue / 100f));
+            _religion.value = _currentValues.x + (tmpObject.x + tmpVerb.x) * (tmpSubject.x * (tmpValue / 100f * _valueImpact));
+            _social.value = _currentValues.y + (tmpObject.y + tmpVerb.y) * (tmpSubject.y * (tmpValue / 100f * _valueImpact));
+            _science.value = _currentValues.z + (tmpObject.z + tmpVerb.z) * (tmpSubject.z * (tmpValue / 100f * _valueImpact));
+            _conquest.value = _currentValues.w + (tmpObject.w + tmpVerb.w) * (tmpSubject.w * (tmpValue / 100f * _valueImpact));
             float tmpIndice = ComputeNextTrustIndice();
             if (tmpIndice > _trustIndice.value)
                 _trustIndice.colors = _aboveColors;

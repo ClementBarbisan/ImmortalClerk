@@ -41,6 +41,9 @@ public class Word : MonoBehaviour
         rect.sizeDelta = new Vector2(Mathf.Max(cardRect.rect.width, 90f) + 20f, 26f);
         // Some prefabs' labels carry large inner margins that draw the text far below its box.
         label.margin = Vector4.zero;
+        // The name only shows: clicks go to the picture. (Its box overlaps the neighbouring cards, and
+        // would open them.)
+        label.raycastTarget = false;
         label.alignment = TextAlignmentOptions.Top;
         label.textWrappingMode = TextWrappingModes.NoWrap;
         label.enableAutoSizing = true;

@@ -193,6 +193,14 @@ public class JsonParser : MonoBehaviour
             KeepKnownWords(tech.words.subjects, old?.words.subjects, starting);
             KeepKnownWords(tech.words.verbs, old?.words.verbs, starting);
             KeepKnownWords(tech.words.objects, old?.words.objects, starting);
+            // A technology discovered without a word (older games) gets its first one, so its category shows.
+            if (tech.learned)
+            {
+                List<Word> words = tech.words.subjects.Count > 0 ? tech.words.subjects
+                    : tech.words.verbs.Count > 0 ? tech.words.verbs : tech.words.objects;
+                if (words.Count > 0 && !words.Exists(x => x.useable))
+                    words[0].useable = true;
+            }
         }
         saved.TechnologyTree = current.TechnologyTree;
         return saved;

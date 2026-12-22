@@ -56,6 +56,8 @@ public class Verbs : MonoBehaviour
                     // Faded when an event forbids all its words (still opens, to show why).
                     if (_civ.data.TechnologyTree[i].words.verbs.TrueForAll(x => !x.useable || _civ.ForbiddenBy(x) != null))
                         Word.Fade(go);
+                    // The name under the picture, which doesn't catch the clicks meant for the neighbours.
+                    Word.PlaceCaption(go);
                     Sprite techSprite = _civ.GetTechSprite(_civ.data.TechnologyTree[i].name);
                     if (techSprite != null)
                         go.GetComponentInChildren<Image>().sprite = techSprite;
