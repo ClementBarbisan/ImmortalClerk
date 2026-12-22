@@ -1,4 +1,5 @@
 {
+  "web_origins": ["https://html-classic.itch.zone", "https://html.itch.zone"],
   "host": "127.0.0.1",
   "port": 8790,
   "start_backends": true,

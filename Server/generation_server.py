@@ -5,7 +5,7 @@ reachable only from this machine, and offers game instances a small API over the
 
     GET  /v1/health  -> {"ok", "images", "stories", "queue": {"images", "stories"}, "clients"}
     POST /v1/image   {"label", "prompt", "init_image"?, "denoising_strength"?, "width"?, "height"?}
-                     -> {"image": base64 PNG, "seconds", "waited"}
+                     -> {"image": base64 JPEG, "seconds", "waited"}
     POST /v1/chat    {"what"?, "system", "user", "format"?, "temperature"?}
                      -> {"content": the model's answer}
 
@@ -89,6 +89,7 @@ DEFAULT_CONFIG = {
         "cfg_scale": 1.0,
         "gpu_reserve_mb": 1024,
         "max_size": 1024,
+        "jpeg_quality": 85,
     },
     "ollama": {
         "folder": "../ollama",
@@ -162,6 +163,16 @@ def load_config():
 
 def is_loopback(host):
     return host in ("127.0.0.1", "localhost", "::1")
+
+
+def key_from_header(sent):
+    """The key as written in the settings: the game sends unusual characters as "utf8-hex-" and hexadecimal."""
+    if sent.startswith("utf8-hex-"):
+        try:
+            return bytes.fromhex(sent[len("utf8-hex-"):]).decode("utf-8")
+        except ValueError:
+            pass  # A key that only looks like it.
+    return sent
 
 
 def origin_allowed(origin, allowed):
@@ -347,6 +358,10 @@ class Forge:
             "sd_model_checkpoint": self.config["checkpoint"],
             "forge_inference_memory": self.config["gpu_reserve_mb"],
             "forge_additional_modules": paths,
+            # Several times lighter than PNG for the same picture: over the internet, sending it takes far
+            # longer than making it.
+            "samples_format": "jpg",
+            "jpeg_quality": int(self.config["jpeg_quality"]),
         })
         self.model_selected = True
         log("Forge uses " + self.config["checkpoint"])
@@ -514,6 +529,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass  # Jobs are logged by the backends.
 
+    def handle(self):
+        try:
+            super().handle()
+        except (ConnectionError, ssl.SSLError):
+            pass  # The game, or the network between, dropped the connection: nobody is left to answer.
+
     def reply(self, status, payload):
         data = json.dumps(payload).encode("utf-8")
         self.send_response(status)
@@ -562,7 +583,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(403, {"error": "Too many wrong keys from this address; try again later."})
             return False
         keys = self.server.config["all_keys"]
-        sent = self.headers.get("X-ImmortalClerk-Key", "")
+        sent = key_from_header(self.headers.get("X-ImmortalClerk-Key", ""))
         self.key_used = ""
         if keys:
             match = [k for k in keys if hmac.compare_digest(sent.encode("utf-8"), k.encode("utf-8"))]
@@ -612,8 +633,14 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 0 or length > MAX_BODY:
             self.reply(413, {"error": "The body must be between 1 byte and %d MB." % (MAX_BODY // 1048576)})
             return
+        body = self.rfile.read(length)
+        if len(body) < length:
+            # Cut off while it was being sent: there is no request to serve, and no one to tell.
+            self.close_connection = True
+            log("A request from %s was cut off (%d of %d bytes)." % (self.client_address[0], len(body), length))
+            return
         try:
-            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            payload = json.loads(body.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("not an object")
         except (ValueError, UnicodeDecodeError) as e:
@@ -636,8 +663,6 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, result)
         except BackendError as e:
             self.reply(e.status, {"error": str(e)})
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # The game gave up waiting.
 
     @staticmethod
     def text(payload, name, required=True):
@@ -665,7 +690,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 base64.b64decode(init, validate=True)
             except (binascii.Error, ValueError, TypeError):
-                raise BackendError(400, '"init_image" must be a base64 PNG.')
+                raise BackendError(400, '"init_image" must be a base64 JPEG or PNG.')
             checked["init_image"] = init
         return checked
 

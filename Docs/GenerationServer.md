@@ -289,6 +289,8 @@ to take turns.
 ### API
 
 Every request needs the `X-ImmortalClerk-Key` header (when the server has keys) and should send `X-Client-Id`.
+A key with characters other than letters, digits, `-`, `_` and `.` can be sent as `utf8-hex-` followed by its UTF-8
+bytes in hexadecimal; the game does this, because Unity refuses some characters in headers.
 Bodies are JSON. Errors come back as `{"error": "..."}` with an HTTP status.
 
 **`GET /v1/health`**
@@ -304,10 +306,10 @@ Bodies are JSON. Errors come back as `{"error": "..."}` with an HTTP status.
 
 ```json
 {"label": "farming", "prompt": "art nouveau illustration of ...", "width": 512, "height": 512,
- "init_image": "<base64 PNG, optional>", "denoising_strength": 0.6}
+ "init_image": "<base64 JPEG or PNG, optional>", "denoising_strength": 0.6}
 ```
 
-Returns `{"image": "<base64 PNG>", "seconds": 1.2, "waited": 0.4}`.
+Returns `{"image": "<base64 JPEG>", "seconds": 1.2, "waited": 0.4}`.
 
 - With `init_image`, Forge's img2img is used, with `denoising_strength` between 0 and 1; otherwise txt2img.
 - Sizes are rounded down to a multiple of 8, then clamped between 64 and `forge.max_size`.
