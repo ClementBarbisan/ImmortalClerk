@@ -54,7 +54,7 @@ public partial class Civilisation : MonoBehaviour
     /// <summary>This civilisation's journal: its story and discoveries, year by year.</summary>
     private CivilisationJournal _journal;
     [Tooltip("How much a sentence moves the gauges: its words' values times the trust, times this.")]
-    [SerializeField, Range(0.5f, 3f)] private float _valueImpact = 2.5f;
+    [SerializeField, Range(0.5f, 10f)] private float _valueImpact = 2.5f;
     [Header("Ages")]
     [Tooltip("Years between two of the chronicler's age stories, which tell how life changed with the sliders.")]
     [SerializeField] private int _yearsPerAge = 60;
