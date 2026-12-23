@@ -27,7 +27,7 @@ public class Diplomacy : MonoBehaviour
     [Tooltip("Technologies that let a civilisation send expeditions: ships, or flight.")]
     public string[] expeditionTechs = { "navigation", "aeronautic" };
     [Tooltip("Years between two expeditions of a civilisation, min and max.")]
-    public Vector2Int yearsBetweenExpeditions = new Vector2Int(15, 30);
+    public Vector2Int yearsBetweenExpeditions = new Vector2Int(25, 50);
     [Tooltip("How much longer between two caravans, for peoples that only travel on foot (they know herding).")]
     [Min(1f)] public float caravanYears = 1.6f;
     [Tooltip("Shortest war, in years.")]

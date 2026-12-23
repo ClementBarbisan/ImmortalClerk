@@ -571,7 +571,7 @@ public partial class Territory
     [Tooltip("How far a walk goes, as a share of the map's height.")]
     [Range(0f, 1f)] public float ruinsWalk = 0.3f;
     [Tooltip("Years before the same people digs up the next artefact.")]
-    public Vector2Int yearsBetweenArtefacts = new Vector2Int(15, 30);
+    public Vector2Int yearsBetweenArtefacts = new Vector2Int(22, 42);
     [Tooltip("The year from which ruins can be found.")]
     [Min(0)] public int firstRuinsYear = 8;
     [Tooltip("A people tells the story of its ruins again after this many new discoveries, and this many years at least.")]

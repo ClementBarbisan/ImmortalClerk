@@ -12,11 +12,11 @@ public partial class Civilisation
 {
     [Header("Wishes")]
     [Tooltip("Years between a wish being answered (or forgotten) and the next one, min and max.")]
-    [SerializeField] private Vector2Int _yearsBetweenWishes = new Vector2Int(20, 40);
+    [SerializeField] private Vector2Int _yearsBetweenWishes = new Vector2Int(60, 110);
     [Tooltip("Years a wish waits for an answer before they give up on it, and lose some trust in you.")]
     [SerializeField] private int _wishPatience = 45;
     [Tooltip("Trust gained by answering a wish (it also earns a word at their next discovery).")]
-    [SerializeField] private float _wishTrust = 8f;
+    [SerializeField] private float _wishTrust = 11f;
 
     [Header("Repetition and clashes")]
     [Tooltip("How many of the latest words they remember: a word heard often among them moves them less.")]
@@ -46,8 +46,8 @@ public partial class Civilisation
 
     [Header("Disasters")]
     [Tooltip("Years before the first disaster or wonder, and between two, min and max.")]
-    [SerializeField] private Vector2Int _firstDisaster = new Vector2Int(35, 70);
-    [SerializeField] private Vector2Int _yearsBetweenDisasters = new Vector2Int(40, 75);
+    [SerializeField] private Vector2Int _firstDisaster = new Vector2Int(50, 100);
+    [SerializeField] private Vector2Int _yearsBetweenDisasters = new Vector2Int(70, 130);
     [Tooltip("The state of the land changes those years: this many times them on a dead land, and on a healthy one.")]
     [SerializeField] private Vector2 _disasterYearsByLand = new Vector2(0.6f, 1.15f);
     [Tooltip("How much harder a disaster strikes on a dead land (0.5: half as much again).")]

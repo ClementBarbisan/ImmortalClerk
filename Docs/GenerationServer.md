@@ -373,6 +373,7 @@ file as the first argument: `python generation_server.py other.json`.
 | `ollama.model` | `llama3.2:3b` | Story model. |
 | `ollama.run_on_cpu` | false | Keep the GPU for Forge. |
 | `ollama.keep_alive` | `30m` | How long Ollama keeps the model loaded. |
+| `ollama.max_tokens` | `400` | The longest answer, in tokens (about 3/4 of a word each). A longer one is cut and asked for once more, then given up: the game does without it. `0` for no limit. |
 
 At startup the server prints its addresses, how many keys it has and the certificate fingerprint.
 

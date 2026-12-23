@@ -628,7 +628,7 @@ public partial class Civilisation : MonoBehaviour
         // Taken now: the values just changed by these words are part of how the tech was learned.
         // The style too: it already holds the words of the sentence that taught this technology.
         string style = CurrentStyle;
-        string subjectPrompt = _imageGenerator.BuildTechPrompt(tech.name, _currentValues, style);
+        string subjectPrompt = _imageGenerator.BuildTechPrompt(tech.name, _currentValues, style, sentence);
         string fallbackPrompt = subjectPrompt ?? _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases,
             _currentValues, parentImages.Count > 0, style);
         PendingPictures.Begin(TechImageGenerator.ImagePath(gameObject.name, tech.name));
@@ -657,7 +657,7 @@ public partial class Civilisation : MonoBehaviour
                 Notifications.Instance.gameObject.SetActive(true);
                 Notifications.Instance.AddText(context.civilisation + " tells the story of " + techName + ".");
             }
-            // One clear subject shows better than the story's whole scene. Without one, the sentence that taught the
+            // One clear subject, in the style of the sentence's images, shows better than the story's whole scene. Without one, the sentence that taught the
             // technology is always in the prompt, even if the story strays from it.
             if (!hasSubject)
                 prompt = _imageGenerator.BuildScenePrompt(story.image, style, context.words,
@@ -674,7 +674,7 @@ public partial class Civilisation : MonoBehaviour
                 _techSprites[techName] = sprite;
             // Refreshes every civilisation's lists and research row, and the word keeper's next popup.
             TechImageLibrary.SetLatestSprite(techName, sprite);
-        }, _imageGenerator.LeaningTint(values), hasSubject ? _imageGenerator.techDenoisingStrength : -1f);
+        }, _imageGenerator.LeaningTint(values), hasSubject ? _imageGenerator.techDenoisingStrength : -1f, hasSubject);
         PendingPictures.End(path);
     }
 
@@ -1201,9 +1201,8 @@ public partial class Civilisation : MonoBehaviour
     }
 
     /// <summary>
-    /// Paints this civilisation's image of a new word: the chronicler describes a stylised picture showing
-    /// what it means, in this people's land and story and from the sentence that created it, and it's painted
-    /// over this civilisation's images of that sentence's words.
+    /// Paints this civilisation's image of a new word: one simple subject showing what it means, with a hint
+    /// of the sentence that created it, in the style and colours of this people's images of the sentence's words.
     /// </summary>
     private IEnumerator PaintNewWord(string wordName, string techName, List<string> sentence)
     {
@@ -1213,23 +1212,28 @@ public partial class Civilisation : MonoBehaviour
                             string.Join(" ", sentence) + "\"");
         string style = CurrentStyle, path = WordImagePath(wordName);
         PendingPictures.Begin(path);
-        Dictionary<string, string> scenes = null;
-        yield return _storyInterpreter.DescribeWords(context, new List<string> { wordName }, written => scenes = written);
-        if (this == null)
+        // One clear subject shows a word best; the chronicler only describes the words that have none.
+        string prompt = _imageGenerator.BuildWordSubjectPrompt(wordName, style, sentence);
+        float strength = prompt != null ? _imageGenerator.techDenoisingStrength : -1f;
+        if (prompt == null)
         {
-            PendingPictures.End(path);
-            yield break;
+            Dictionary<string, string> scenes = null;
+            yield return _storyInterpreter.DescribeWords(context, new List<string> { wordName }, written => scenes = written);
+            if (this == null)
+            {
+                PendingPictures.End(path);
+                yield break;
+            }
+            prompt = scenes.TryGetValue(wordName, out string scene)
+                ? _imageGenerator.BuildScenePrompt(scene, style)
+                : _imageGenerator.BuildCivWordPrompt(wordName, techName, style);
         }
-
-        string prompt = scenes.TryGetValue(wordName, out string scene)
-            ? _imageGenerator.BuildScenePrompt(scene, style)
-            : _imageGenerator.BuildCivWordPrompt(wordName, techName, style);
         yield return _imageGenerator.Generate(wordName + " of " + context.civilisation, prompt, images,
             path, texture =>
             {
                 if (this != null)
                     _wordSprites[wordName] = TechImageLibrary.ToSprite(texture);
-            });
+            }, default, strength, strength >= 0f);
         PendingPictures.End(path);
     }
 
@@ -1245,9 +1249,11 @@ public partial class Civilisation : MonoBehaviour
         }
         string path = Path.Combine(TechImageGenerator.ImageFolder("_sentences"), wordName + ".png");
         PendingPictures.Begin(PendingPictures.WordKey(wordName));
+        string prompt = _imageGenerator.BuildWordSubjectPrompt(wordName, null, sentence);
         yield return _imageGenerator.Generate(wordName + " (shared)",
-            _imageGenerator.BuildCivWordPrompt(wordName, techName, null), images, path,
-            texture => TechImageLibrary.SetWordSprite(wordName, TechImageLibrary.ToSprite(texture, true)));
+            prompt ?? _imageGenerator.BuildCivWordPrompt(wordName, techName, null), images, path,
+            texture => TechImageLibrary.SetWordSprite(wordName, TechImageLibrary.ToSprite(texture, true)), default,
+            prompt != null ? _imageGenerator.techDenoisingStrength : -1f, prompt != null);
         PendingPictures.End(PendingPictures.WordKey(wordName));
     }
 

@@ -31,15 +31,19 @@ public class TechImageGenerator
     [TextArea] public string styleDescription =
         "a stylised hand-painted picture, recognisable subjects drawn with simplified shapes, bold colours " +
         "and visible brush strokes, a few symbolic touches, no text or letters";
-    [Tooltip("The style of the technologies' pictures: one clear subject each (Resources/techScenes.json).")]
+    [Tooltip("The style of the technologies' and words' pictures: one clear subject each (Resources/techScenes.json " +
+             "and wordScenes.json).")]
     [TextArea] public string techStyleDescription =
         "a simple stylised hand-painted picture, one clear subject drawn large with simplified shapes and few details, " +
         "uncluttered background, bold colours and visible brush strokes, no text or letters";
     [Tooltip("How many of a civilisation's style traits touch a technology's picture: more of them crowd it.")]
-    [Range(0, 12)] public int techStyleTraits = 2;
+    [Range(0, 12)] public int techStyleTraits = 3;
     [Tooltip("How far a technology's picture may move away from its sentence's images: they give it their colours, " +
              "without hiding its subject.")]
     [Range(0f, 1f)] public float techDenoisingStrength = 0.7f;
+    [Tooltip("How much a technology's or word's picture takes the colours of the pictures of the sentence that led to " +
+             "it (0 = its own, 1 = theirs).")]
+    [Range(0f, 1f)] public float sentenceColours = 0.7f;
     [Tooltip("What the strongest leaning adds around a technology's subject. Keep it small.")]
     public string religionTouch = "golden light and a halo";
     public string socialTouch = "garlands and warm green light";
@@ -127,10 +131,11 @@ public class TechImageGenerator
     }
 
     /// <summary>
-    /// Prompt for a new technology: its one subject first, then a touch of the civilisation's strongest leaning and
-    /// of its latest words. Null when Resources/techScenes.json has no subject for it.
+    /// Prompt for a new technology: its one subject first, then a hint and the style of the sentence that
+    /// discovered it, and a touch of the civilisation's strongest leaning. Null when Resources/techScenes.json has no subject for it.
     /// </summary>
-    public string BuildTechPrompt(string techName, Vector4 civValues, string painterStyle)
+    public string BuildTechPrompt(string techName, Vector4 civValues, string painterStyle,
+        List<string> sentence = null)
     {
         string subject = TechSubject(techName);
         if (subject == null)
@@ -140,13 +145,55 @@ public class TechImageGenerator
         for (int i = 1; i < 4; i++)
             if (civValues[i] > civValues[first])
                 first = i;
+        return SimplePrompt(subject + SentenceHint(sentence, null), SentenceStyle(sentence) ?? painterStyle, touches[first]);
+    }
+
+    /// <summary>
+    /// Prompt for a word: the one thing that shows it (Resources/wordScenes.json), then a hint and the style of the
+    /// sentence it was learned from. Null when it has none.
+    /// </summary>
+    public string BuildWordSubjectPrompt(string wordName, string painterStyle = null,
+        List<string> sentence = null)
+    {
+        return WordScenes.TryGetValue(wordName, out string scene) && !string.IsNullOrWhiteSpace(scene)
+            ? SimplePrompt(Subject(scene) + SentenceHint(sentence, wordName), SentenceStyle(sentence) ?? painterStyle, null)
+            : null;
+    }
+
+    /// <summary>
+    /// The small hint of a sentence (subject, verb, object) in a picture: its object, far behind. The rest of the
+    /// sentence only gives its style. Nothing when its object is the word being painted.
+    /// </summary>
+    private static string SentenceHint(List<string> sentence, string painted)
+    {
+        return sentence != null && sentence.Count >= 3 &&
+               !string.Equals(sentence[2], painted, StringComparison.OrdinalIgnoreCase) &&
+               WordScenes.TryGetValue(sentence[2], out string scene) && !string.IsNullOrWhiteSpace(scene)
+            ? " Far behind it, tiny, " + scene.Trim() + "." : "";
+    }
+
+    /// <summary>The style traits of a sentence's words, its object's first; null when they have none.</summary>
+    private static string SentenceStyle(List<string> sentence)
+    {
+        if (sentence == null)
+            return null;
+        List<string> traits = new List<string>();
+        for (int i = sentence.Count - 1; i >= 0; i--)
+            if (WordStyles.TryGetValue(sentence[i], out string trait) && !string.IsNullOrWhiteSpace(trait) &&
+                !traits.Contains(trait.Trim()))
+                traits.Add(trait.Trim());
+        return traits.Count > 0 ? string.Join(", ", traits) : null;
+    }
+
+    private string SimplePrompt(string subject, string painterStyle, string around)
+    {
         string prompt = subject;
-        if (!string.IsNullOrWhiteSpace(touches[first]))
-            prompt += " Around it, " + touches[first].Trim() + ".";
+        if (!string.IsNullOrWhiteSpace(around))
+            prompt += " Around it, " + around.Trim() + ".";
         if (!string.IsNullOrWhiteSpace(painterStyle) && techStyleTraits > 0)
         {
             string[] traits = painterStyle.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
-            prompt += " Touches of " + string.Join(", ", traits, 0, Mathf.Min(techStyleTraits, traits.Length)).TrimEnd('.') + ".";
+            prompt += " Painted with " + string.Join(", ", traits, 0, Mathf.Min(techStyleTraits, traits.Length)).TrimEnd('.') + ".";
         }
         return prompt + " Style: " + techStyleDescription + ".";
     }
@@ -167,7 +214,13 @@ public class TechImageGenerator
                         _techScenes[entry.tech] = entry.scene.Trim();
         }
         return _techScenes.TryGetValue(techName, out string scene)
-            ? char.ToUpper(scene[0]) + scene.Substring(1) + ", large in the centre." : null;
+            ? Subject(scene) : null;
+    }
+
+    private static string Subject(string scene)
+    {
+        scene = scene.Trim();
+        return char.ToUpper(scene[0]) + scene.Substring(1) + ", large in the centre.";
     }
 
     /// <summary>
@@ -191,7 +244,8 @@ public class TechImageGenerator
     /// </summary>
     public string BuildCivWordPrompt(string wordName, string techName, string painterStyle)
     {
-        return BuildScenePrompt(StylisedWordScene(wordName, techName), painterStyle);
+        return BuildWordSubjectPrompt(wordName, painterStyle) ??
+               BuildScenePrompt(StylisedWordScene(wordName, techName), painterStyle);
     }
 
     private static string StylisedWordScene(string wordName, string techName)
@@ -354,7 +408,8 @@ public class TechImageGenerator
 
     private string BuildWordPrompt(string wordName, string techName)
     {
-        return StylisedWordScene(wordName, techName) + " Style: " + styleDescription + ".";
+        return BuildWordSubjectPrompt(wordName) ??
+               StylisedWordScene(wordName, techName) + " Style: " + styleDescription + ".";
     }
 
     // ---------------------------------------------------------------- Shared images
@@ -504,11 +559,13 @@ public class TechImageGenerator
     /// <summary>
     /// Asks the generation server for an image, saves it to outputPath and passes it to onDone.
     /// With parent images it sends their blend for img2img (coloured by tint, as strongly as its alpha),
-    /// otherwise it's txt2img.
+    /// otherwise it's txt2img. With takeColours, the image also takes the parents' colours (sentenceColours).
     /// </summary>
     public IEnumerator Generate(string label, string prompt, List<Sprite> parents, string outputPath,
-        Action<Texture2D> onDone, Color tint = default, float strength = -1f)
+        Action<Texture2D> onDone, Color tint = default, float strength = -1f, bool takeColours = false)
     {
+        // Measured now: the parents may be gone when the image comes back.
+        PicturePalette palette = takeColours && parents.Count > 0 ? PaletteOf(parents, tint) : null;
         float giveUpTime = Time.realtimeSinceStartup + serverStartupWaitSeconds;
         ImageRequest body = new ImageRequest
         {
@@ -547,6 +604,11 @@ public class TechImageGenerator
             Warn("Couldn't read the image the server made for " + label + ".");
             Object.Destroy(texture);
             yield break;
+        }
+        if (palette != null)
+        {
+            palette.Recolour(texture, sentenceColours);
+            picture = texture.EncodeToJPG(90);
         }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
         File.WriteAllBytes(outputPath, picture);
@@ -647,14 +709,7 @@ public class TechImageGenerator
         }
         for (int i = 0; i < sum.Length; i++)
         {
-            sum[i] /= parents.Count;
-            if (tint.a <= 0f)
-                continue;
-            // Coloured by the leanings, its lights and shadows kept.
-            float light = 0.25f + 1.1f * sum[i].grayscale;
-            Color coloured = new Color(tint.r * light, tint.g * light, tint.b * light, 1f);
-            sum[i] = Color.Lerp(sum[i], coloured, tint.a);
-            sum[i].a = 1f;
+            sum[i] = Tinted(sum[i] / parents.Count, tint);
         }
 
         Texture2D blend = new Texture2D(blendSize, blendSize, TextureFormat.RGB24, false);
@@ -663,6 +718,31 @@ public class TechImageGenerator
         string base64 = Convert.ToBase64String(blend.EncodeToJPG(80));
         Object.Destroy(blend);
         return base64;
+    }
+
+    /// <summary>Coloured by the leanings, its lights and shadows kept.</summary>
+    private static Color Tinted(Color c, Color tint)
+    {
+        if (tint.a <= 0f)
+            return c;
+        float light = 0.25f + 1.1f * c.grayscale;
+        c = Color.Lerp(c, new Color(tint.r * light, tint.g * light, tint.b * light, 1f), tint.a);
+        c.a = 1f;
+        return c;
+    }
+
+    /// <summary>The colours of these images together, coloured by the leanings as their blend is.</summary>
+    private static PicturePalette PaletteOf(List<Sprite> parents, Color tint)
+    {
+        PicturePalette palette = new PicturePalette();
+        foreach (Sprite parent in parents)
+        {
+            Texture2D copy = ReadableCopy(parent, 64);
+            foreach (Color c in copy.GetPixels())
+                palette.Add(Tinted(Color.Lerp(Color.white, new Color(c.r, c.g, c.b, 1f), c.a), tint));
+            Object.Destroy(copy);
+        }
+        return palette;
     }
 
     /// <summary>Copies a sprite into a readable size x size texture, so it works without Read/Write enabled.</summary>
