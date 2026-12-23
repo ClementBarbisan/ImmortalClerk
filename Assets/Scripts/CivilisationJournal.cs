@@ -334,6 +334,7 @@ public class CivilisationJournal : MonoBehaviour
                 Image frameImage = frame.GetComponent<Image>();
                 frameImage.sprite = ArtNouveauPainter.Frame;
                 frameImage.type = Image.Type.Sliced;
+                frameImage.pixelsPerUnitMultiplier = UiKit.FrameScale(80f);
                 frameImage.raycastTarget = false;
             }
         }

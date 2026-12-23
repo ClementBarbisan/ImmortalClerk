@@ -124,27 +124,40 @@ public class StoryInterpreter
     }
 
     private const string RelicPrompt =
-        "An invented ancient people keeps an object from old ruins, and tells a story about those ruins. The object is " +
-        "decorated with small pictures from that story. You are told the object, what the people believes it was, and the story. " +
-        "Answer in JSON with one field, \"motifs\": the two or three things to paint on the object, at most 10 words in all. " +
+        "An invented ancient people keeps an object from old ruins, and tells a story about those ruins. Nobody really knows " +
+        "what the object is: it is strange, and stays a little mysterious. It is " +
+        "decorated with small pictures from that story. You are told the people's values and discoveries, the object, what the " +
+        "people believes it was, and the story. Answer in JSON with two fields. " +
+        "\"interpretation\": what this people says the object was and how it knows, in one or two short sentences, at most 35 words. " +
+        "Keep what they believe, say it in their own voice as \"we\", and let their values and one of their discoveries show in " +
+        "how they explain it. The object was made and used by the people of the ruins, long before: call those \"they\". They are sure of being right, even if they are wrong. Simple words, dry humour. Never mention an " +
+        "invention that is not in their discoveries. " +
+        "\"motifs\": the two or three things to paint on the object, at most 10 words in all. " +
         "Only animals, plants, people, buildings or simple shapes that the story itself names, in its own words. " +
-        "Don't name the object, the people or anything the story does not name. No text, letters or numbers.";
+        "In the motifs, don't name the object, the people or anything the story does not name. No text, letters or numbers.";
 
     private const string RelicFormat =
-        "{\"type\":\"object\",\"properties\":{\"motifs\":{\"type\":\"string\"}},\"required\":[\"motifs\"]}";
+        "{\"type\":\"object\",\"properties\":{\"interpretation\":{\"type\":\"string\"},\"motifs\":{\"type\":\"string\"}},\"required\":[\"interpretation\",\"motifs\"]}";
 
-    /// <summary>What a people's story puts on a relic, for its picture; onDone receives null if there is nothing usable.</summary>
-    public IEnumerator DescribeRelic(Context context, string relic, string meaning, string story, Action<string> onDone)
+    /// <summary>What a people's story puts on a relic, for its picture, and what they say it was; onDone receives null for
+    /// what isn't usable.</summary>
+    public IEnumerator DescribeRelic(Context context, string relic, string meaning, string story, List<string> discoveries,
+        Action<string, string> onDone)
     {
         StringBuilder user = new StringBuilder();
         user.Append("The people: ").Append(context.civilisation).Append(", ").Append(context.values).Append('\n');
+        int first = Mathf.Max(0, discoveries.Count - 5);
+        user.Append("Their discoveries, the latest last: ").Append(discoveries.Count == 0
+            ? "none yet, only farming and speech" : string.Join(", ", discoveries.GetRange(first, discoveries.Count - first))).Append('\n');
         user.Append("The object: ").Append(relic).Append('\n');
         user.Append("What they believe it was: ").Append(meaning).Append('\n');
         user.Append("Their story: ").Append(story).Append('\n');
         string text = null;
         yield return Chat(RelicPrompt, user.ToString(), RelicFormat, "the picture of " + relic, content => text = content);
         string motifs = text != null ? ReadField(text, "motifs")?.Trim() : null;
-        onDone(string.IsNullOrWhiteSpace(motifs) || motifs.Length > 120 ? null : motifs);
+        string said = text != null ? ReadField(text, "interpretation")?.Trim() : null;
+        onDone(string.IsNullOrWhiteSpace(motifs) || motifs.Length > 120 ? null : motifs,
+            string.IsNullOrWhiteSpace(said) || said.Length < 25 || said.Length > 320 ? null : said);
     }
 
     private const string EraPrompt =

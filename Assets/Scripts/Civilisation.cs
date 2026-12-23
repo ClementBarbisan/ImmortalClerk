@@ -628,16 +628,17 @@ public partial class Civilisation : MonoBehaviour
         // Taken now: the values just changed by these words are part of how the tech was learned.
         // The style too: it already holds the words of the sentence that taught this technology.
         string style = CurrentStyle;
-        string fallbackPrompt = _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases, _currentValues,
-            parentImages.Count > 0, style);
+        string subjectPrompt = _imageGenerator.BuildTechPrompt(tech.name, _currentValues, style);
+        string fallbackPrompt = subjectPrompt ?? _imageGenerator.BuildPrompt(tech.name, phrase, parentPhrases,
+            _currentValues, parentImages.Count > 0, style);
         PendingPictures.Begin(TechImageGenerator.ImagePath(gameObject.name, tech.name));
         // Run on the Player: civilisations get deactivated while another one is open, which would stop the coroutine.
         Player.Instance.StartCoroutine(ChronicleAndPaint(tech, context, fallbackPrompt, parentImages, style,
-            _currentValues));
+            _currentValues, subjectPrompt != null));
     }
 
     private IEnumerator ChronicleAndPaint(JsonParser.Technos tech, StoryInterpreter.Context context,
-        string fallbackPrompt, List<Sprite> parentImages, string style, Vector4 values)
+        string fallbackPrompt, List<Sprite> parentImages, string style, Vector4 values, bool hasSubject)
     {
         string techName = tech.name;
         string prompt = fallbackPrompt;
@@ -656,11 +657,13 @@ public partial class Civilisation : MonoBehaviour
                 Notifications.Instance.gameObject.SetActive(true);
                 Notifications.Instance.AddText(context.civilisation + " tells the story of " + techName + ".");
             }
-            // The sentence that taught the technology is always in the prompt, even if the story strays from it.
-            prompt = _imageGenerator.BuildScenePrompt(story.image, style, context.words,
+            // One clear subject shows better than the story's whole scene. Without one, the sentence that taught the
+            // technology is always in the prompt, even if the story strays from it.
+            if (!hasSubject)
+                prompt = _imageGenerator.BuildScenePrompt(story.image, style, context.words,
                 _imageGenerator.VisualLeanings(values));
             Debug.Log("[Chronicle] " + context.civilisation + " — " + techName + ": " + story.story +
-                      "\nImage: " + story.image);
+                      "\nImage: " + prompt);
         });
 
         string path = TechImageGenerator.ImagePath(context.folder, techName);
@@ -671,7 +674,7 @@ public partial class Civilisation : MonoBehaviour
                 _techSprites[techName] = sprite;
             // Refreshes every civilisation's lists and research row, and the word keeper's next popup.
             TechImageLibrary.SetLatestSprite(techName, sprite);
-        }, _imageGenerator.LeaningTint(values));
+        }, _imageGenerator.LeaningTint(values), hasSubject ? _imageGenerator.techDenoisingStrength : -1f);
         PendingPictures.End(path);
     }
 

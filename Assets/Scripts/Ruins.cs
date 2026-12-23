@@ -59,7 +59,73 @@ public static class Ruins
 
     public static readonly string[] Kinds = { "a people of priests", "one great family", "a people of scholars", "a people of warriors" };
 
+    /// <summary>What the ruins hide: things that nobody can name, so what a people sees in them says more about it.</summary>
     public static readonly List<Artefact> Artefacts = new List<Artefact>
+    {
+        new Artefact { id = "dodeca", name = "a bronze thing with twelve faces", meaning = new[] {
+            "A god with twelve faces. We turn it every month, so that none of them is jealous.",
+            "A game. The rules are lost, and we have been arguing about them ever since.",
+            "It measures something. We measured everything with it, and we are not sure what.",
+            "It is thrown at the enemy, who stops to wonder what it is." } },
+        new Artefact { id = "hum", name = "a stone that hums", meaning = new[] {
+            "It is praying. We do not interrupt.",
+            "It knows one song, and by the second evening so did we.",
+            "It hums the same note day and night. We tuned everything else to it.",
+            "It hums louder when strangers come near. It stands at our gate now." } },
+        new Artefact { id = "box", name = "a box without an opening", meaning = new[] {
+            "Something was locked in here for a good reason. We say good night to it, to be safe.",
+            "A present. Nobody ever found out how to open it, and everybody was too polite to say so.",
+            "It weighs less on Tuesdays. We have a table of the results.",
+            "A prison for one very small and very dangerous prisoner." } },
+        new Artefact { id = "disc", name = "a black disc full of holes", meaning = new[] {
+            "The night sky, as the gods see it from the other side.",
+            "A plate for a soup that nobody should ever cook again.",
+            "The holes are not placed at random. We have proved that much, in eleven years.",
+            "A map of everything they planned to attack." } },
+        new Artefact { id = "knot", name = "a knot of metal", meaning = new[] {
+            "It has no beginning and no end. Our priests like that in a thing.",
+            "Two families were joined with it, and nobody could ever take them apart.",
+            "It cannot be made. We checked twice, and it is still here.",
+            "It held a gate shut. They never found the end of it either." } },
+        new Artefact { id = "egg", name = "a stone egg, slightly warm", meaning = new[] {
+            "The world came out of one of these. We keep this one warm, just in case.",
+            "They took turns to sit on it. It is harder than it looks.",
+            "It is one degree warmer than the room. Every room.",
+            "Whatever is in there, we want it to be on our side." } },
+        new Artefact { id = "eye", name = "an eye of glass", meaning = new[] {
+            "It sees what we do. We have all become a little better since it is on the shelf.",
+            "It winks. Several people have sworn it, all of them after dinner.",
+            "It bends the light in a way that light does not like.",
+            "It never sleeps. It is the best guard that we have ever had." } },
+        new Artefact { id = "spiral", name = "a wheel with three arms", meaning = new[] {
+            "Birth, death, and the third one, of which we do not speak.",
+            "Three friends made it, and each of them says that it was his idea.",
+            "It turns by itself, very slowly, and only when nobody writes it down.",
+            "Three armies, one centre. It is a plan, and we are trying it." } },
+        new Artefact { id = "ring", name = "a ring too large for any hand", meaning = new[] {
+            "It belonged to somebody. We hope that he does not come back for it.",
+            "The whole village stood inside it to be married, all at once.",
+            "The notches count something. It is going down.",
+            "It was the collar of an animal. We have stopped sleeping outside." } },
+        new Artefact { id = "stairs", name = "a small stair that leads nowhere", meaning = new[] {
+            "It leads somewhere. We are only looking from the wrong side.",
+            "It is for the cat. There was surely a cat.",
+            "There is one more step going up than going down. We have stopped counting.",
+            "The way into a fortress that is not there yet. We took notes." } },
+        new Artefact { id = "hand", name = "a bronze hand, open", meaning = new[] {
+            "It is waiting for something. We put a coin in it each year, and each year it is gone.",
+            "It wants to be shaken. It would be rude not to.",
+            "The lines in its palm are a diagram of a machine that we cannot build yet.",
+            "It means stop. We did, and we are not proud of it." } },
+        new Artefact { id = "smoke", name = "a bottle of smoke", meaning = new[] {
+            "A soul lives in it. It is in a better mood in the morning.",
+            "The smell of their best feast, kept for later. It is not later yet.",
+            "It has not settled in a thousand years, which is against every rule we know.",
+            "It is what remains of their enemies, or of their cook." } },
+    };
+
+    /// <summary>What they hid in the games saved before: still kept there, no longer found in new worlds.</summary>
+    private static readonly List<Artefact> OldArtefacts = new List<Artefact>
     {
         new Artefact { id = "mask", name = "a golden mask", meaning = new[] {
             "The face of their god. Whoever wore it spoke for the sky.",
@@ -165,7 +231,7 @@ public static class Ruins
 
     public static Artefact Find(string id)
     {
-        return Artefacts.Find(a => a.id == id);
+        return Artefacts.Find(a => a.id == id) ?? OldArtefacts.Find(a => a.id == id);
     }
 
     /// <summary>What the stones show to a people that made a discovery: it only recognises what it knows.</summary>
@@ -339,6 +405,110 @@ public static class Ruins
                                        artefact.meaning[leaning];
     }
 
+    /// <summary>"A golden mask", in bold: how its text begins everywhere.</summary>
+    public static string Title(string id)
+    {
+        Artefact artefact = Find(id);
+        return artefact == null ? "" : "<b>" + char.ToUpper(artefact.name[0]) + artefact.name.Substring(1) + "</b>. ";
+    }
+
+    /// <summary>What a people that made a discovery, or lives by an idea, notices on a relic.</summary>
+    private static readonly Dictionary<string, string> Remarks = new Dictionary<string, string>
+    {
+        { "numbers", "We counted its parts twice, and got two answers." },
+        { "cult", "Our own altar has a place of just this size." },
+        { "mathematics", "Its proportions are exact. We measured them, now that we can." },
+        { "calendar", "It carries twelve small marks, one for each month." },
+        { "astronomy", "Held up at night, it points to the star that we follow." },
+        { "craftship", "Our craftsmen tried to copy it. The copies are in a drawer." },
+        { "physics", "It balances on one finger. We know why, and we still clap." },
+        { "electricity", "It tingles when touched. We know that feeling from our own wires." },
+        { "electronic", "There is a tiny circuit inside, or a dead beetle." },
+        { "mecanic", "One part of it turns. We oiled it, just in case." },
+        { "computing", "The scratches on it are ones and noughts. We are still reading them." },
+        { "aeronautic", "It is light, for its size. They must have carried it in the air, as we would." },
+        { "herding", "There is goat hair on it. We would know it anywhere." },
+        { "law", "It was evidence. There is still a number tied to it." },
+        { "metallurgy", "Our smiths looked at the metal pins in it, and went quiet." },
+        { "trade", "It came from far away: there is an old price on it, and it was too high." },
+        { "medicine", "Our healers say that it was washed often, which is a good sign." },
+        { "architecture", "The same shape is over their doors, and now over ours." },
+        { "money", "We know what it is worth. We will not say it aloud." },
+        { "philosophy", "We asked what it is for, and then what anything is for." },
+        { "warfare", "It has a dent, and we know what makes a dent like that." },
+        { "navigation", "There is salt in the cracks. It crossed a sea, as our ships do." },
+        { "democracy", "We voted on what it was. This won by one voice." },
+        { "printing", "There is ink in the cracks. They made more than one." },
+        { "industry", "It has a serial number. There were thousands of them." },
+        { "chemistry", "The stain on it is an acid. We tested it on a glove." },
+        { "empire", "It was a gift from a province, given with a smile and a guard." },
+        { "biology", "There is pollen in the cracks, from a flower that still grows here." },
+        { "internet", "Everybody has an opinion about it. This is the kindest one." },
+        { "robotics", "It fits a hand with three fingers. We are building the hand." },
+        { "irrigation", "River mud is still stuck to it. They lived by their canals, as we do." },
+        { "music", "It hums when the wind is right, slightly flat." },
+        { "cooking", "It smells faintly of onions, and we take that as proof." },
+        { "mythology", "The same thing is in one of our oldest tales, where a fox steals it." },
+        { "diplomacy", "It was a present between two peoples. Neither of them liked it." },
+        { "cartography", "The scratches on its back are a map, and we live in the corner." },
+        { "theatre", "It is lighter than it looks, so it was used on a stage." },
+        { "art", "Somebody took far more care with it than was needed. We understand them." },
+        { "banking", "It was left as a guarantee, and nobody came back for it." },
+        { "strategy", "It stood on a table of maps, and meant the reserves." },
+        { "genetics", "It was handed from parent to child, like their crooked finger." },
+        { "ecology", "It was mended nine times. They threw nothing away, and we have stopped too." },
+        { "history", "It is in our chronicle now, with its date and a question mark." },
+        { "archaeology", "It lay in the third layer, under a kitchen. We noted everything." },
+        { "museum", "It has a label, a lamp and a rope. The rope is new." },
+        { "archive", "Two old accounts of it disagree. We kept both, and believe this one." },
+        { "nihilism", "In the end it means nothing, and it is quite pretty." },
+        { "stoicism", "It is broken in two places, and does not complain. We admire that." },
+        { "loneliness", "It was made for one person. There is no second one." },
+        { "scepticism", "So they say, at least. We have doubts." },
+        { "greed", "There must be more of them. We are still digging." },
+        { "altruism", "It was surely a gift. We would have given it away too." },
+        { "hope", "Whoever left it here meant to come back." },
+        { "fanaticism", "Whoever says otherwise may explain it at the temple." },
+        { "pride", "Ours are better." },
+        { "curiosity", "We took it apart to be sure, and there are two pieces left over." },
+        { "anarchism", "It belonged to nobody, and so to everybody." },
+        { "humanism", "The edge is worn by a thumb. Somebody was fond of it." },
+        { "hedonism", "We used it at our last feast. It works." },
+        { "fatalism", "It was always going to be found by us." },
+        { "nationalism", "It is clearly one of ours, and they stole it." },
+        { "nostalgia", "Nobody makes them like that any more." },
+        { "justice", "We looked for the owner's heirs first. There are none." },
+    };
+
+    /// <summary>What they notice before they discovered anything.</summary>
+    private static readonly string[] YoungRemarks =
+    {
+        "We have nothing like it, so we keep it away from the fire.",
+        "We showed it to the goats, and they were afraid of it too.",
+        "The oldest of us says so, and she has seen two winters more than anyone.",
+        "Nobody dares to use it, but everybody wants to hold it."
+    };
+
+    /// <summary>What a people says of a relic, from its leaning and from what it has discovered; each relic it keeps is
+    /// seen through something else (used: what it said of the others).</summary>
+    public static string Interpretation(string id, int leaning, List<string> discoveries, List<string> used)
+    {
+        Artefact artefact = Find(id);
+        if (artefact == null)
+            return "";
+        string remark = null;
+        for (int i = discoveries.Count - 1; i >= 0 && remark == null; i--)
+            if (Remarks.TryGetValue(discoveries[i], out string seen) && !used.Exists(u => u != null && u.Contains(seen)))
+                remark = seen;
+        for (int i = 0; i < YoungRemarks.Length && remark == null && discoveries.Count == 0; i++)
+        {
+            string seen = YoungRemarks[(i + artefact.id.Length + artefact.id[0]) % YoungRemarks.Length];
+            if (!used.Exists(u => u != null && u.Contains(seen)))
+                remark = seen;
+        }
+        return artefact.meaning[leaning] + (remark != null ? " " + remark : "");
+    }
+
     // ---------------------------------------------------------------- Window
 
     private static UiKit.Window _window;
@@ -373,9 +543,11 @@ public static class Ruins
             for (int i = 0; i < reading.found && i < site.artefacts.Count; i++)
             {
                 RectTransform row = UiKit.Row(content);
-                RelicPictures.Show(UiKit.Picture(row, LivingMap.Drawing(site.artefacts[i]), 80f), reading.people,
+                RelicPictures.Show(UiKit.Picture(row, RelicPictures.BuiltIn(site.artefacts[i], reading.leaning), 80f), reading.people,
                     RelicPictures.Id(site.artefacts[i], site.name, reading.leaning, reading.toldYear));
-                UiKit.Text(UiKit.Column(row), "Artefact", Meaning(site.artefacts[i], reading.leaning), 16f);
+                Relics.Relic kept = civ != null ? civ.RelicOf(site.artefacts[i], site.name) : null;
+                UiKit.Text(UiKit.Column(row), "Artefact", kept != null && !string.IsNullOrEmpty(kept.said)
+                    ? Title(kept.artefact) + kept.said : Meaning(site.artefacts[i], reading.leaning), 16f);
             }
             if (reading.found < site.artefacts.Count && civ != null && !civ.done)
                 UiKit.Text(content, "More", "<i>They are still digging.</i>", 14f);
@@ -473,9 +645,14 @@ public partial class Territory
     private Ruins.Site NewSite(string name, Vector2 at, System.Random random)
     {
         Ruins.Site site = new Ruins.Site { name = name, at = at, fallen = "" };
-        List<Ruins.Artefact> left = new List<Ruins.Artefact>(Ruins.Artefacts);
-        for (int i = 0; i < artefactsEach && left.Count > 0; i++)
+        // Something new in each ruins, as long as there is.
+        List<Ruins.Artefact> left = Ruins.Artefacts.FindAll(a => !_sites.Exists(s => s.artefacts.Contains(a.id)));
+        for (int i = 0; i < artefactsEach; i++)
         {
+            if (left.Count == 0)
+                left = Ruins.Artefacts.FindAll(a => !site.artefacts.Contains(a.id));
+            if (left.Count == 0)
+                break;
             int pick = random.Next(left.Count);
             site.artefacts.Add(left[pick].id);
             left.RemoveAt(pick);
@@ -650,7 +827,7 @@ public partial class Civilisation
     {
         string moved = SwayTo(reading.leaning, _ruinsLean);
         string artefact = site.artefacts[0];
-        AddRelic(artefact, site.name, reading.leaning, reading.year, reading.toldYear);
+        Relics.Relic relic = AddRelic(artefact, site.name, reading.leaning, reading.year, reading.toldYear);
         List<string> words = new List<string>();
         for (int i = 0; i < _ruinsWords; i++)
         {
@@ -672,11 +849,11 @@ public partial class Civilisation
             _journal?.Add("ruins", title, "", null, words.Count > 0 ? words[0] : null, picture);
             return data.journal != null && data.journal.Count > 0 ? data.journal[data.journal.Count - 1] : null;
         }
-        string after = "\n" + Ruins.Meaning(artefact, reading.leaning) + quarrel + learned + MovedSentence(moved);
+        string after = "\n" + Ruins.Title(artefact) + relic.said + quarrel + learned + MovedSentence(moved);
         JsonParser.JournalEntry entry = Write();
         if (entry != null)
             entry.text = "<i>" + reading.story + "</i>" + after;
-        EraSummary.Show(DisplayName, Player.Instance.turn, title, reading.story, moved, LivingMap.Drawing(artefact),
+        EraSummary.Show(DisplayName, Player.Instance.turn, title, reading.story, moved, RelicPictures.BuiltIn(picture),
             () => RelicPictures.Get(name, picture));
         Sfx.Play(Sfx.Kind.Chime);
         Debug.Log("[Ruins] " + DisplayName + " finds the ruins of the " + site.name + ": " + Ruins.Kinds[reading.leaning] +
@@ -748,6 +925,7 @@ public partial class Civilisation
                 {
                     relic.leaning = reading.leaning;
                     relic.told = reading.toldYear;
+                    relic.said = InterpretRelic(relic);
                 }
         bool changed = reading.leaning != leaningBefore;
         string why = "\nIn year " + reading.beforeYear + " they told it otherwise" + (changed
@@ -765,8 +943,7 @@ public partial class Civilisation
     public void DugUp(Ruins.Site site, Ruins.Reading reading, string artefact)
     {
         string moved = SwayTo(reading.leaning, _artefactLean);
-        AddRelic(artefact, site.name, reading.leaning, Player.Instance.turn, reading.toldYear);
-        PaintRelics();
+        Relics.Relic relic = AddRelic(artefact, site.name, reading.leaning, Player.Instance.turn, reading.toldYear);
         string word = ReadWord(reading.leaning);
         List<string> words = new List<string>();
         if (word != null)
@@ -775,9 +952,11 @@ public partial class Civilisation
         Notify(DisplayName + " : dug up " + name + " in the ruins of the " + site.name + "." +
                (word != null ? " New word: " + word + "." : ""));
         _journal?.Add("ruins", "Found among the " + site.name,
-            Ruins.Meaning(artefact, reading.leaning) + " It proves, once more, that the " + site.name + " were " +
+            Ruins.Title(artefact) + relic.said + " It proves, once more, that the " + site.name + " were " +
             Ruins.Kinds[reading.leaning] + "." + WordsSentence(words) + MovedSentence(moved), null, word,
-            RelicPictures.Id(artefact, site.name, reading.leaning, reading.toldYear));
+            relic.Picture);
+        // After the entry: the chronicler may tell it better there too.
+        PaintRelics();
         Debug.Log("[Ruins] " + DisplayName + " digs up " + name + " (" + site.name + "), word " + word + ".");
         UpdateValueEvents();
         CheckCollapse();

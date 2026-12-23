@@ -31,6 +31,20 @@ public class TechImageGenerator
     [TextArea] public string styleDescription =
         "a stylised hand-painted picture, recognisable subjects drawn with simplified shapes, bold colours " +
         "and visible brush strokes, a few symbolic touches, no text or letters";
+    [Tooltip("The style of the technologies' pictures: one clear subject each (Resources/techScenes.json).")]
+    [TextArea] public string techStyleDescription =
+        "a simple stylised hand-painted picture, one clear subject drawn large with simplified shapes and few details, " +
+        "uncluttered background, bold colours and visible brush strokes, no text or letters";
+    [Tooltip("How many of a civilisation's style traits touch a technology's picture: more of them crowd it.")]
+    [Range(0, 12)] public int techStyleTraits = 2;
+    [Tooltip("How far a technology's picture may move away from its sentence's images: they give it their colours, " +
+             "without hiding its subject.")]
+    [Range(0f, 1f)] public float techDenoisingStrength = 0.7f;
+    [Tooltip("What the strongest leaning adds around a technology's subject. Keep it small.")]
+    public string religionTouch = "golden light and a halo";
+    public string socialTouch = "garlands and warm green light";
+    public string scienceTouch = "cool blue light and a few fine lines";
+    public string conquestTouch = "a crimson banner";
     [Tooltip("How many words of a civilisation's latest sentences shape its own style (their traits in " +
              "Resources/wordScenes.json), newest first.")]
     [Range(1, 12)] public int styleWordCount = 6;
@@ -113,6 +127,50 @@ public class TechImageGenerator
     }
 
     /// <summary>
+    /// Prompt for a new technology: its one subject first, then a touch of the civilisation's strongest leaning and
+    /// of its latest words. Null when Resources/techScenes.json has no subject for it.
+    /// </summary>
+    public string BuildTechPrompt(string techName, Vector4 civValues, string painterStyle)
+    {
+        string subject = TechSubject(techName);
+        if (subject == null)
+            return null;
+        string[] touches = { religionTouch, socialTouch, scienceTouch, conquestTouch };
+        int first = 0;
+        for (int i = 1; i < 4; i++)
+            if (civValues[i] > civValues[first])
+                first = i;
+        string prompt = subject;
+        if (!string.IsNullOrWhiteSpace(touches[first]))
+            prompt += " Around it, " + touches[first].Trim() + ".";
+        if (!string.IsNullOrWhiteSpace(painterStyle) && techStyleTraits > 0)
+        {
+            string[] traits = painterStyle.Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
+            prompt += " Touches of " + string.Join(", ", traits, 0, Mathf.Min(techStyleTraits, traits.Length)).TrimEnd('.') + ".";
+        }
+        return prompt + " Style: " + techStyleDescription + ".";
+    }
+
+    private static Dictionary<string, string> _techScenes;
+
+    /// <summary>A technology's subject as the start of a prompt, or null.</summary>
+    private static string TechSubject(string techName)
+    {
+        if (_techScenes == null)
+        {
+            _techScenes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            TextAsset file = Resources.Load<TextAsset>("techScenes");
+            TechSceneList list = file != null ? JsonUtility.FromJson<TechSceneList>(file.text) : null;
+            if (list?.scenes != null)
+                foreach (TechScene entry in list.scenes)
+                    if (!string.IsNullOrEmpty(entry.tech) && !string.IsNullOrWhiteSpace(entry.scene))
+                        _techScenes[entry.tech] = entry.scene.Trim();
+        }
+        return _techScenes.TryGetValue(techName, out string scene)
+            ? char.ToUpper(scene[0]) + scene.Substring(1) + ", large in the centre." : null;
+    }
+
+    /// <summary>
     /// Image prompt from the chronicler's description of the scene, in the shared style, optionally with
     /// a painter style, the sentence that led to it and the civilisation's leanings (VisualLeanings).
     /// </summary>
@@ -165,6 +223,8 @@ public class TechImageGenerator
     }
 
     [Serializable] private class WordScene { public string word; public string scene; public string style; }
+    [Serializable] private class TechScene { public string tech; public string scene; }
+    [Serializable] private class TechSceneList { public TechScene[] scenes; }
     [Serializable] private class WordSceneList { public WordScene[] scenes; }
 
     private static Dictionary<string, string> _wordScenes;
@@ -279,6 +339,9 @@ public class TechImageGenerator
 
     private string BuildStartPrompt(JsonParser.Technos tech)
     {
+        string subject = TechSubject(tech.name);
+        if (subject != null)
+            return subject + " Style: " + techStyleDescription + ".";
         List<string> words = new List<string>();
         foreach (JsonParser.Word word in tech.words.subjects) words.Add(word.name);
         foreach (JsonParser.Word word in tech.words.verbs) words.Add(word.name);

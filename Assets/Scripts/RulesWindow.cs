@@ -75,10 +75,10 @@ public static class RulesWindow
             "agree about the same ruins. As it learns more, it changes its mind and tells the story again. Click ruins on the map to compare their stories." },
         // Relics.cs: _forgottenAfter, _yearsBetweenExhibitions.
         { "Relics and museums",
-            "What a people digs up is under Relics, in its window, decorated with its own story. Without <b>history</b>, relics are forgotten after 80 years. " +
+            "What a people digs up is under Relics, in its window. Nobody knows what these things really are: each people says what it sees in them, through its values and discoveries, and decorates their picture with its own story. Without <b>history</b>, relics are forgotten after 80 years. " +
             "<b>Archaeology</b> finds ruins and artefacts twice as fast, and finds forgotten relics again. A <b>museum</b> shows them every " +
             "25 years, which earns trust and teaches the allies a word. An <b>archive</b> reads new words in the old stories, and keeps " +
-            "what the other peoples say too. Whoever conquers a people takes its relics." },
+            "what the other peoples say too. Whoever conquers a people takes its relics and explains them again; what the finders said stays on the label." },
         { "Your secret task",
             "Each world gives you a task of your own: see Task, at the bottom right. When it is done, every people trusts you more and " +
             "learns an extra word, and you are given another. You can ask for a different one." },

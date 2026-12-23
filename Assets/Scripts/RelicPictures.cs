@@ -9,7 +9,8 @@ using UnityEngine.UI;
 /// The pictures of the artefacts dug up in old ruins (see Ruins, Relics): one single object each, alone on a plain
 /// background of the colour of its people's leaning. The story its people tells of those ruins decorates it, so the
 /// same mask bears suns for one and spears for the other; when the story is told again, it is painted again.
-/// Until a picture arrives from the generation server, the artefact's small drawing stands in for it.
+/// It is painted in the style of the game's other pictures, over the one that comes with the game
+/// (Resources/SharedPictures/Relics), which stands in for it until it arrives from the generation server.
 /// </summary>
 public static class RelicPictures
 {
@@ -23,24 +24,33 @@ public static class RelicPictures
         { "knife", "ancient black stone dagger with a golden handle" },
         { "jar", "ancient round red clay jar with a lid" },
         { "mirror", "ancient round silver hand mirror with a handle" },
-        { "flute", "ancient straight wooden flute with a row of finger holes" },
+        { "flute", "ancient straight wooden flute with a row of round finger holes" },
+        { "dodeca", "mysterious ancient hollow bronze dodecahedron with a round hole in each face" },
+        { "hum", "mysterious ancient smooth standing stone carved with concentric rings" },
+        { "box", "mysterious ancient sealed stone cube without any lid, covered in fine geometric grooves" },
+        { "disc", "mysterious ancient round black stone disc pierced with many small holes" },
+        { "knot", "mysterious ancient bronze interlaced endless knot sculpture" },
+        { "egg", "mysterious ancient large stone egg with a thin glowing crack" },
+        { "eye", "mysterious ancient glass eye in a bronze socket" },
+        { "spiral", "mysterious ancient bronze triskelion, a spiral with three curling arms" },
+        { "ring", "mysterious ancient large thick metal ring covered in strange notches" },
+        { "stairs", "mysterious ancient miniature stone staircase that leads nowhere" },
+        { "hand", "mysterious ancient open bronze hand sculpture" },
+        { "smoke", "mysterious ancient sealed glass bottle filled with dark swirling smoke" },
     };
 
     /// <summary>What decorates it, by leaning, when the storyteller can't say it from the story.</summary>
     private static readonly string[] Motifs = { "a sun and an altar", "dancing people and fruit", "stars and circles", "spears and a lion" };
 
     /// <summary>The plain background, by leaning.</summary>
-    private static readonly string[] Backgrounds = { "golden yellow", "soft green", "pale blue", "dark red" };
-    private static readonly Color[] BackgroundColours =
-    {
-        new Color(0.87f, 0.72f, 0.35f), new Color(0.59f, 0.73f, 0.51f), new Color(0.51f, 0.65f, 0.8f), new Color(0.75f, 0.37f, 0.33f)
-    };
+    private static readonly string[] Backgrounds = { "dark ochre", "dark olive green", "slate blue", "dark brick red" };
 
-    private const string Style = "Hand-painted storybook illustration, dark ink outlines, simplified shapes, bold colours, visible brush strokes.";
-    /// <summary>How far the painting moves away from the small drawing: enough to paint it, not to add anything.</summary>
-    private const float Freedom = 0.75f;
-    /// <summary>Thin objects have no room for pictures, which would stand beside them: one engraving, and less freedom.</summary>
-    private const float ThinFreedom = 0.65f;
+    /// <summary>How far the painting moves away from the one that comes with the game: enough for the story's motifs.</summary>
+    private const float Freedom = 0.5f;
+    /// <summary>The game's style, in old, quiet colours, with light and shadow on the object.</summary>
+    private static string Aged(string style) => style.Replace("bold colours", "muted earthy colours, soft light from the left and deep shadows");
+    /// <summary>Thin objects lose their shape sooner.</summary>
+    private static float FreedomOf(string artefact) => artefact == "flute" ? 0.35f : Freedom;
     private static bool Thin(string artefact) => artefact == "knife" || artefact == "flute";
 
     private static readonly Dictionary<string, Sprite> Loaded = new Dictionary<string, Sprite>();
@@ -64,14 +74,14 @@ public static class RelicPictures
     }
 
     /// <summary>What to paint: the object alone, decorated with what its people's story names.</summary>
-    public static string Prompt(string artefact, int leaning, string motifs)
+    public static string Prompt(string artefact, int leaning, string motifs, string style)
     {
         if (string.IsNullOrWhiteSpace(motifs))
             motifs = Motifs[leaning];
         return "One single " + Objects[artefact] + (Thin(artefact)
-                   ? ", its handle carved with a tiny pattern of " + motifs.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries)[0]
-                   : ", decorated all over with painted " + motifs) +
-               ". The whole object alone in the centre, isolated on a plain empty " + Backgrounds[leaning] + " background. " + Style;
+                   ? ", carved with " + motifs.Split(new[] { " and " }, StringSplitOptions.RemoveEmptyEntries)[0]
+                   : ", decorated with " + motifs + " painted on it") +
+               ", large in the centre, nothing else, on a plain " + Backgrounds[leaning] + " background. Style: " + Aged(style) + ".";
     }
 
     /// <summary>The first two things the storyteller named, without the ruins' name, which can't be painted.</summary>
@@ -89,31 +99,17 @@ public static class RelicPictures
         return kept.Count > 0 ? string.Join(" and ", kept) : null;
     }
 
-    /// <summary>The small drawing, enlarged and softened on the background: it keeps the painting to one whole object.</summary>
-    private static Sprite Sketch(string artefact, int leaning)
+    /// <summary>The artefact's picture that comes with the game, in the colours of a leaning.</summary>
+    public static Sprite BuiltIn(string artefact, int leaning)
     {
-        const int margin = 2, small = 16, size = 256;
-        Texture2D drawing = LivingMap.Drawing(artefact).texture;
-        Texture2D base16 = new Texture2D(small, small, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        for (int y = 0; y < small; y++)
-            for (int x = 0; x < small; x++)
-            {
-                int dx = x - margin, dy = y - margin;
-                Color colour = dx >= 0 && dy >= 0 && dx < drawing.width && dy < drawing.height ? drawing.GetPixel(dx, dy) : Color.clear;
-                Color mixed = Color.Lerp(BackgroundColours[leaning], colour, colour.a);
-                mixed.a = 1f;
-                base16.SetPixel(x, y, mixed);
-            }
-        base16.Apply();
-        Color[] pixels = new Color[size * size];
-        for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
-                pixels[y * size + x] = base16.GetPixelBilinear(x / (float)size, y / (float)size);
-        UnityEngine.Object.Destroy(base16);
-        Texture2D sketch = new Texture2D(size, size, TextureFormat.RGBA32, false);
-        sketch.SetPixels(pixels);
-        sketch.Apply();
-        return TechImageLibrary.ToSprite(sketch);
+        return Resources.Load<Sprite>("SharedPictures/Relics/" + artefact + "_" + leaning);
+    }
+
+    /// <summary>The same, for a picture's name.</summary>
+    public static Sprite BuiltIn(string id)
+    {
+        string[] parts = id.Split('_');
+        return BuiltIn(parts[0], int.Parse(parts[parts.Length - 2]));
     }
 
     /// <summary>The picture a people painted, or null when it isn't made yet.</summary>
@@ -142,31 +138,40 @@ public static class RelicPictures
                 Loaded.Remove(path);
     }
 
-    /// <summary>Shows it in a card; the small drawing is there until it arrives.</summary>
+    /// <summary>Shows it in a card; the one that comes with the game is there until it arrives.</summary>
     public static void Show(Image image, string people, string id)
     {
-        string artefact = id.Substring(0, id.IndexOf('_'));
-        PictureSlot.Show(image, () => Get(people, id), () => LivingMap.Drawing(artefact));
+        PictureSlot.Show(image, () => Get(people, id), () => BuiltIn(id));
     }
 
-    /// <summary>Asks for the picture, once: the storyteller says what the story puts on the relic, then it is painted.</summary>
+    /// <summary>Asks for the picture, once: the storyteller says what the story puts on the relic, then it is painted.
+    /// It also says what its people thinks it is (onSaid, null if that is written already).</summary>
     public static IEnumerator Paint(TechImageGenerator generator, StoryInterpreter teller, StoryInterpreter.Context context,
-        string people, string artefact, string id, int leaning, string story)
+        string people, string artefact, string id, int leaning, string story, List<string> discoveries,
+        string belief, Action<string> onSaid)
     {
         string path = PathOf(people, id), name = Ruins.Find(artefact)?.name, label = name + " of " + context.civilisation;
-        if (name == null || !generator.enabled || PendingPictures.IsPending(path) || Get(people, id) != null)
+        bool paint = generator.enabled && Get(people, id) == null;
+        if (name == null || PendingPictures.IsPending(path) || (!paint && (onSaid == null || !teller.enabled)))
             yield break;
         PendingPictures.Begin(path);
         string motifs = null;
         if (teller.enabled)
-            yield return teller.DescribeRelic(context, name, Ruins.Find(artefact).meaning[leaning], story, text => motifs = Clean(text, id.Split('_')[1]));
-        string prompt = Prompt(artefact, leaning, motifs);
+            yield return teller.DescribeRelic(context, name, belief, story, discoveries, (text, said) =>
+            {
+                motifs = Clean(text, id.Split('_')[1]);
+                if (said != null)
+                    onSaid?.Invoke(said);
+            });
+        if (!paint)
+        {
+            PendingPictures.End(path);
+            yield break;
+        }
+        string prompt = Prompt(artefact, leaning, motifs, generator.styleDescription);
         Debug.Log("[Relics] Painting " + label + ": " + prompt);
-        Sprite sketch = Sketch(artefact, leaning);
-        yield return generator.Generate(label, prompt, new List<Sprite> { sketch }, path,
-            texture => Loaded[path] = TechImageLibrary.ToSprite(texture), default, Thin(artefact) ? ThinFreedom : Freedom);
-        UnityEngine.Object.Destroy(sketch.texture);
-        UnityEngine.Object.Destroy(sketch);
+        yield return generator.Generate(label, prompt, new List<Sprite> { BuiltIn(artefact, leaning) }, path,
+            texture => Loaded[path] = TechImageLibrary.ToSprite(texture), default, FreedomOf(artefact));
         PendingPictures.End(path);
     }
 }

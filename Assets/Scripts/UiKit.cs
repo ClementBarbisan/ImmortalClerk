@@ -180,6 +180,12 @@ public static class UiKit
         return image;
     }
 
+    /// <summary>How much smaller the gilded frame is drawn around a small picture, so its corners don't touch.</summary>
+    public static float FrameScale(float size)
+    {
+        return Mathf.Max(1f, ArtNouveauPainter.Frame.border.x * 2.8f / size);
+    }
+
     /// <summary>A picture in a gilded frame, sized for a layout.</summary>
     public static Image Picture(Transform parent, Sprite sprite, float size)
     {
@@ -200,7 +206,8 @@ public static class UiKit
             Stretch(frameRect, Vector2.zero, Vector2.one, new Vector2(-4f, -4f), new Vector2(4f, 4f));
             Image frameImage = frame.GetComponent<Image>();
             frameImage.sprite = ArtNouveauPainter.Frame;
-            frameImage.type = Image.Type.Sliced;
+            frameImage.type = Image.Type.Sliced; // Its corners must leave room between them.
+            frameImage.pixelsPerUnitMultiplier = FrameScale(size + 8f);
             frameImage.raycastTarget = false;
         }
         return image;

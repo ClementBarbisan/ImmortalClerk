@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using Random = UnityEngine.Random;
@@ -23,6 +24,11 @@ public static class Relics
         /// <summary>The year of the story its picture illustrates (Reading.toldYear, or when they took it).</summary>
         public int told;
         public string Picture => RelicPictures.Id(artefact, site, leaning, told);
+        /// <summary>What its people says it is, and the year of the story (told) for which the chronicler wrote it.</summary>
+        public string said;
+        public int saidFor = -1;
+        /// <summary>For a relic taken from others: who dug it up, and what they said it was.</summary>
+        public string finder, finderSaid;
         /// <summary>The people it was taken from, or empty when they dug it up themselves.</summary>
         public string from;
         /// <summary>True once they forgot it somewhere.</summary>
@@ -30,6 +36,20 @@ public static class Relics
     }
 
     private static UiKit.Window _window;
+    /// <summary>The texts of the open window, so a new interpretation shows at once.</summary>
+    private static readonly Dictionary<Relic, TextMeshProUGUI> Labels = new Dictionary<Relic, TextMeshProUGUI>();
+
+    /// <summary>What its people says of it, as shown.</summary>
+    private static string Label(Relic relic)
+    {
+        return string.IsNullOrEmpty(relic.said) ? Ruins.Meaning(relic.artefact, relic.leaning) : Ruins.Title(relic.artefact) + relic.said;
+    }
+
+    public static void Refresh(Relic relic)
+    {
+        if (Labels.TryGetValue(relic, out TextMeshProUGUI label) && label != null)
+            label.text = Label(relic);
+    }
 
     public static void Open(Civilisation civ)
     {
@@ -46,6 +66,7 @@ public static class Relics
         _window.title.text = (museum ? "The museum of " : "The relics of ") + civ.DisplayName;
         RectTransform content = _window.content;
         UiKit.Clear(content);
+        Labels.Clear();
         List<Relic> all = civ.data.relics ?? new List<Relic>();
         List<Relic> kept = all.FindAll(r => !r.lost);
         int lost = all.Count - kept.Count;
@@ -72,12 +93,14 @@ public static class Relics
             foreach (Relic relic in kept.FindAll(r => r.site == name))
             {
                 RectTransform row = UiKit.Row(content);
-                RelicPictures.Show(UiKit.Picture(row, LivingMap.Drawing(relic.artefact), 96f), civ.name,
+                RelicPictures.Show(UiKit.Picture(row, RelicPictures.BuiltIn(relic.Picture), 96f), civ.name,
                     relic.Picture);
                 RectTransform column = UiKit.Column(row);
-                UiKit.Text(column, "Relic", Ruins.Meaning(relic.artefact, relic.leaning), 16f);
-                UiKit.Text(column, "Origin", "<i>" + (string.IsNullOrEmpty(relic.from) ? "Found in year " + relic.year + "."
+                Labels[relic] = UiKit.Text(column, "Relic", Label(relic), 16f);
+                UiKit.Text(column, "Origin", "<i>" + (string.IsNullOrEmpty(relic.from) ? "Dug up by the " + civ.DisplayName + " people in year " + relic.year + "."
                     : "Taken from " + relic.from + " in year " + relic.year + ".") + "</i>", 14f);
+                if (!string.IsNullOrEmpty(relic.finderSaid))
+                    UiKit.Text(column, "Finder", "<b>What the " + relic.finder + " people said, who dug it up:</b> <i>" + relic.finderSaid + "</i>", 14f);
             }
             if (!archive || site == null)
                 continue;
@@ -130,11 +153,46 @@ public partial class Civilisation
     }
 
     /// <summary>A relic joins what they own.</summary>
-    public void AddRelic(string artefact, string site, int leaning, int year, int told, string from = "")
+    public Relics.Relic AddRelic(string artefact, string site, int leaning, int year, int told, string from = "")
     {
         if (data.relics == null)
             data.relics = new List<Relics.Relic>();
-        data.relics.Add(new Relics.Relic { artefact = artefact, site = site, leaning = leaning, year = year, told = told, from = from });
+        Relics.Relic relic = new Relics.Relic { artefact = artefact, site = site, leaning = leaning, year = year, told = told, from = from };
+        relic.said = InterpretRelic(relic);
+        data.relics.Add(relic);
+        return relic;
+    }
+
+    /// <summary>The relic they keep from these ruins, or null.</summary>
+    public Relics.Relic RelicOf(string artefact, string site)
+    {
+        return data.relics?.Find(r => r.artefact == artefact && r.site == site);
+    }
+
+    /// <summary>What they say a relic is, from what they have become, until the chronicler tells it.</summary>
+    private string InterpretRelic(Relics.Relic relic)
+    {
+        List<string> used = new List<string>();
+        foreach (Relics.Relic other in data.relics)
+            if (other != relic)
+                used.Add(other.said);
+        return Ruins.Interpretation(relic.artefact, relic.leaning, DiscoveriesInOrder(), used);
+    }
+
+    /// <summary>The chronicler's version takes the place of theirs, in the journal too.</summary>
+    private void TellRelic(Relics.Relic relic, string said, int told)
+    {
+        // Told again since: this one is out of date.
+        if (this == null || relic.told != told || !data.relics.Contains(relic))
+            return;
+        if (data.journal != null && !string.IsNullOrEmpty(relic.said))
+            foreach (JsonParser.JournalEntry entry in data.journal)
+                if (entry.relic == relic.Picture && entry.text != null)
+                    entry.text = entry.text.Replace(relic.said, said);
+        relic.said = said;
+        relic.saidFor = told;
+        Relics.Refresh(relic);
+        Debug.Log("[Relics] " + DisplayName + " on " + relic.artefact + " (" + relic.site + "): " + said);
     }
 
     /// <summary>Asks for the pictures of their relics that aren't painted yet.</summary>
@@ -144,11 +202,17 @@ public partial class Civilisation
             return;
         foreach (Relics.Relic relic in data.relics)
         {
+            // Kept since before the peoples said what each relic is.
+            if (string.IsNullOrEmpty(relic.said))
+                relic.said = InterpretRelic(relic);
+            Relics.Relic told = relic;
+            int year = relic.told;
             Ruins.Reading own = OwnReading(relic.site);
             string story = own != null ? own.story : "They took it from the " + relic.from + " people, by war. It came from the ruins of the " +
                                                      relic.site + ".";
             Player.Instance.StartCoroutine(RelicPictures.Paint(_imageGenerator, _storyInterpreter, BuildStoryContext("", ""), name,
-                relic.artefact, relic.Picture, relic.leaning, story));
+                relic.artefact, relic.Picture, relic.leaning, story, DiscoveriesInOrder(), relic.said,
+                relic.saidFor == year ? null : said => TellRelic(told, said, year)));
         }
     }
 
@@ -169,8 +233,11 @@ public partial class Civilisation
             from.data.relics.Remove(relic);
             // They fit it into their own story of those ruins, if they have one.
             Ruins.Reading own = OwnReading(relic.site);
-            AddRelic(relic.artefact, relic.site, own?.leaning ?? DominantValue(), Player.Instance.turn,
+            Relics.Relic taken = AddRelic(relic.artefact, relic.site, own?.leaning ?? DominantValue(), Player.Instance.turn,
                 own?.toldYear ?? Player.Instance.turn, from.DisplayName);
+            // What those who dug it up said of it stays with it.
+            taken.finder = string.IsNullOrEmpty(relic.finderSaid) ? from.DisplayName : relic.finder;
+            taken.finderSaid = string.IsNullOrEmpty(relic.finderSaid) ? relic.said : relic.finderSaid;
             names.Add(Ruins.Find(relic.artefact)?.name ?? "something");
         }
         if (names.Count == 0)
@@ -283,7 +350,7 @@ public partial class Civilisation
                 taught.Add(ally.DisplayName);
         Notify(DisplayName + " : the museum shows " + name + " of the " + relic.site + ". Trust grows.");
         _journal?.Add("relic", "The exhibition", "The whole people came to see " + name + " of the " + relic.site + ". On the label: \"" +
-            (Ruins.Find(relic.artefact)?.meaning[relic.leaning] ?? "") + "\"" + visitor +
+            (string.IsNullOrEmpty(relic.said) ? Ruins.Find(relic.artefact)?.meaning[relic.leaning] ?? "" : relic.said) + "\"" + visitor +
             (taught.Count > 0 ? " Their allies came too, and went home with a new word." : "") + MovedSentence(moved), null, null,
             relic.Picture);
         Debug.Log("[Relics] " + DisplayName + " shows " + name + ", taught " + string.Join(", ", taught) + ".");
