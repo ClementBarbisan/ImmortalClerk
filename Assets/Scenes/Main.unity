@@ -507,7 +507,7 @@ MonoBehaviour:
   keeperInterval: {x: 10, y: 19}
   wordKeep: 1
   lastTurn: 0
-  secondsPerYear: 3
+  secondsPerYear: 2
   speeds:
   - 1
   - 2
