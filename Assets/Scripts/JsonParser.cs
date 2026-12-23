@@ -97,7 +97,11 @@ public class JsonParser : MonoBehaviour
         /// move again, and true once the player was warned that its land wears out.</summary>
         public Vector2 city;
         public int nextMoveYear;
+        /// <summary>When a people stuck on a dead land suffers from it again.</summary>
+        public int nextSufferYear;
         public bool landWarned;
+        /// <summary>The year their land became tired; 0 while it isn't.</summary>
+        public int tiredSince;
         /// <summary>What it keeps from old ruins (see Relics), and the year of its museum's next exhibition.</summary>
         public List<Relics.Relic> relics;
         public int nextExhibitionYear;

@@ -70,6 +70,9 @@ public partial class Territory : MonoBehaviour
     private float[] _flash;
     private bool _flashing;
 
+    private const int FramesToSettle = 3;
+    private int _frames;
+
     private void Awake()
     {
         Instance = this;
@@ -118,10 +121,10 @@ public partial class Territory : MonoBehaviour
         if (Player.Instance == null || _map == null || !_map.Ready)
             return;
         int year = Player.Instance.turn;
-        // Wait a year so the civilisations are placed on the map.
+        // As soon as the peoples are on the map: their names and the screen's frame take a few frames to settle.
         if (_owner == null)
         {
-            if (year >= 1 && Time.timeSinceLevelLoad >= 1f)
+            if (++_frames >= FramesToSettle)
                 Build();
             return;
         }
@@ -167,6 +170,8 @@ public partial class Territory : MonoBehaviour
         // Each land near a city goes to the nearest one; the city's own land always does.
         foreach (Civilisation civ in _civs)
         {
+            // Its name where it will stay, clear of the screen's frame: its city is there.
+            KeepOnScreen.Clamp((RectTransform)civ.OpenButton.transform, 8f);
             Vector2 city = civ.data.city != Vector2.zero ? civ.data.city : _map.MapPoint(civ.OpenButton.transform.position);
             int capital = CellAt(city);
             _cityAt[civ] = city;

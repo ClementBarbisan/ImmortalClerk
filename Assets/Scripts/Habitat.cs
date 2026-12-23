@@ -6,15 +6,23 @@ using UnityEngine;
 /// How livable the lands are, from 0 to 100. Each biome starts more or less livable, and what a people discovers
 /// wears its lands out year after year (industry and chemistry most of all), faster in fragile biomes; ecology
 /// and a few others heal them, and some discoveries make a harsh biome easier to live in. A people whose city
-/// can no longer live from its land has to move to a better one; lands left alone recover slowly.
+/// land stays tired leaves for a better one, and has to when it is dead; lands left alone recover slowly.
 /// </summary>
 public partial class Territory
 {
     [Header("Livable lands")]
-    [Tooltip("Under this, a city has to move (0 to 100).")]
+    [Tooltip("Under this, the land is dead: a city has to move at once (0 to 100).")]
     [Range(0f, 100f)] public float unlivable = 35f;
-    [Tooltip("Under this, the player is warned.")]
+    [Tooltip("Under this, the player is warned, and the people leaves if it lasts.")]
     [Range(0f, 100f)] public float tired = 50f;
+    [Tooltip("Years a people stays on a tired land before it leaves for a better one: time for the player to help it heal.")]
+    [Min(0)] public int patience = 15;
+    [Tooltip("How much better the new home must be for a people to leave a land that is only tired.")]
+    [Range(0f, 100f)] public float worthLeaving = 15f;
+    [Tooltip("Years between two searches when no better home was found.")]
+    [Min(1)] public int yearsBetweenSearches = 5;
+    [Tooltip("How far a people on a dead land goes by raft when it can't walk to a better one, as a share of the map's height (0: never).")]
+    [Range(0f, 2f)] public float raftDistance = 0.6f;
     [Tooltip("From this on, the land is healthy: disasters are rarer, and harvests good.")]
     [Range(0f, 100f)] public float healthy = 85f;
     [Tooltip("Speeds up or slows down all the wear (0: lands never wear out).")]
@@ -34,7 +42,7 @@ public partial class Territory
     [Range(0f, 0.5f)] public float cityDistance = 0.2f;
     [Tooltip("Seconds a city takes to glide to its new place.")]
     [Min(0.1f)] public float moveSeconds = 4f;
-    [Tooltip("Years of research lost by moving, and by staying on a dead land.")]
+    [Tooltip("Years of research lost by fleeing a dead land or staying on it; half of it when leaving a tired one.")]
     [Min(0)] public int moveDelay = 4;
 
     private static readonly Color Dust = new Color(0.36f, 0.27f, 0.2f);
@@ -192,7 +200,7 @@ public partial class Territory
             return text + "Their way of life lets it heal." + why;
         return text + (wear < 0.3f ? "Their way of life wears it out slowly." : wear < 0.8f
                    ? "Their way of life wears it out." : "Their way of life is ruining it.") + why +
-               " Under " + Mathf.RoundToInt(unlivable) + "%, they will have to move.";
+               " Under " + Mathf.RoundToInt(tired) + "% for long, they will leave for a better one.";
     }
 
     // ---------------------------------------------------------------- Year after year
@@ -254,25 +262,54 @@ public partial class Territory
             civ.data.landWarned = true;
             civ.LandTires(livable, WearOf(civ) > 0f);
         }
-        if (livable >= unlivable || year < civ.data.nextMoveYear)
-            return;
-        civ.data.nextMoveYear = year + yearsBetweenMoves;
-        if (FindHome(civ, livable, out Vector2 home))
-            Move(civ, home, livable);
-        else
+        if (livable >= tired)
         {
-            civ.data.nextMoveYear += yearsBetweenMoves;
+            civ.data.tiredSince = 0;
+            return;
+        }
+        if (civ.data.tiredSince == 0)
+            civ.data.tiredSince = Mathf.Max(1, year);
+        bool dead = livable < unlivable;
+        if ((!dead && year - civ.data.tiredSince < patience) || year < civ.data.nextMoveYear ||
+            (_nextSearch.TryGetValue(civ, out int next) && year < next))
+            return;
+        _nextSearch[civ] = year + yearsBetweenSearches;
+        if (FindHome(civ, livable, dead, out Vector2 home))
+        {
+            civ.data.nextMoveYear = year + yearsBetweenMoves;
+            civ.data.tiredSince = 0;
+            Move(civ, home, livable, dead);
+        }
+        // They keep looking, but only suffer from it now and then.
+        else if (dead && year >= civ.data.nextSufferYear)
+        {
+            civ.data.nextSufferYear = year + 2 * yearsBetweenMoves;
             civ.NowhereToGo(moveDelay);
         }
     }
 
+    /// <summary>When each people looks for a better home again.</summary>
+    private readonly Dictionary<Civilisation, int> _nextSearch = new Dictionary<Civilisation, int>();
+
     // ---------------------------------------------------------------- Moving
 
     /// <summary>
-    /// The best place for a new city: livable, not too far, free or already theirs, and reached on foot unless
-    /// they can sail or fly.
+    /// The best place for a new city. From a tired land, only one that is no longer tired and well worth the
+    /// journey; from a dead one, any better one, even on a near coast, by raft.
     /// </summary>
-    private bool FindHome(Civilisation civ, float now, out Vector2 home)
+    private bool FindHome(Civilisation civ, float now, bool dead, out Vector2 home)
+    {
+        if (!dead)
+            return FindHome(civ, Mathf.Max(tired + 5f, now + worthLeaving), 0f, out home);
+        float least = Mathf.Max(goodHome, now + betterBy);
+        return FindHome(civ, least, 0f, out home) || (raftDistance > 0f && FindHome(civ, least, raftDistance, out home));
+    }
+
+    /// <summary>
+    /// The best place at least this livable: not too far, free or already theirs, and reached on foot unless
+    /// they can sail or fly, or it is within reach of a raft.
+    /// </summary>
+    private bool FindHome(Civilisation civ, float least, float raft, out Vector2 home)
     {
         home = Vector2.zero;
         bool anywhere = Learned(civ, "navigation") || Learned(civ, "aeronautic");
@@ -283,10 +320,10 @@ public partial class Territory
             Vector2 at = Centre(i % _cols, i / _cols);
             BiomeMap.Biome biome = _map.BiomeAt(at);
             if (!_isLand[i] || IsCapital(i) || !BiomeMap.CanHoldCity(at) || !BiomeMap.IsHabitable(biome) ||
-                (_owner[i] != null && _owner[i] != civ && !_owner[i].done) || (onFoot != null && !onFoot.Contains(i)))
+                (_owner[i] != null && _owner[i] != civ && !_owner[i].done) || (onFoot != null && !onFoot.Contains(i) && Distance(i, _capital[civ], _map.Aspect) > raft))
                 continue;
             float livable = Livable(biome, _wear[i], civ);
-            if (livable < goodHome || livable < now + betterBy)
+            if (livable < least)
                 continue;
             bool crowded = false;
             foreach (KeyValuePair<Civilisation, int> city in _capital)
@@ -335,7 +372,7 @@ public partial class Territory
         return seen;
     }
 
-    private void Move(Civilisation civ, Vector2 home, float before)
+    private void Move(Civilisation civ, Vector2 home, float before, bool dead)
     {
         BiomeMap.Biome from = CityBiome(civ);
         int old = _capital[civ];
@@ -368,7 +405,7 @@ public partial class Territory
         }
         Paint();
         StartCoroutine(Glide(civ, button, start, end));
-        civ.Moved(Phrase(from), Phrase(_map.BiomeAt(home)), before, LivableOf(civ), moveDelay);
+        civ.Moved(Phrase(from), Phrase(_map.BiomeAt(home)), before, LivableOf(civ), dead, dead ? moveDelay : moveDelay / 2);
     }
 
     private void Flash(int cell)

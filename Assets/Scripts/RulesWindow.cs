@@ -46,13 +46,14 @@ public static class RulesWindow
             "you more and learn an extra word. Droughts, plagues and other disasters strike too: the right discovery " +
             "protects them. They follow the state of the land: a healthy one brings rich harvests, a worn one brings droughts, sickness " +
             "and above all famine, more often and harder. Once the land is dead, nothing protects from famine." },
-        // Habitat.cs: Living, Wear, Ease, unlivable, yearsBetweenMoves.
+        // Habitat.cs: Living, Wear, Ease, tired, patience, unlivable, raftDistance.
         { "The land",
             "Each biome is more or less livable: plains and forests are kind, deserts and tundra harsh and fragile. What a people " +
             "discovers wears its land out, industry and chemistry most of all; ecology heals it. Ideas count too: greed, hedonism or " +
             "nihilism ruin the land, while altruism, stoicism or humanism let it heal. Irrigation, " +
             "architecture and medicine make harsh lands easier. Worn lands turn to dust on the map, and a people whose land " +
-            "falls under 35% has to move its city to a better one, if it can reach it. Its journal tells how livable its land is." },
+            "stays under 50% for about 15 years moves its city to a better one. Under 35% it leaves at once, even by raft to a " +
+            "near coast. Without a better land in reach, it stays and suffers. Its journal tells how livable its land is." },
         { "Word keepers",
             "Now and then a word keeper appears on the map. Choose the word it means: if you are right, every people " +
             "learns it." },

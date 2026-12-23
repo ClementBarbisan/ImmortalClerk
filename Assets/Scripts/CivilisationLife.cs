@@ -76,6 +76,8 @@ public partial class Civilisation
     [SerializeField] private Vector4 _landConvertedLossShift = new Vector4(-1f, 1f, 0f, 0f);
     [Tooltip("For a people whose dead land made it move, and for one that has nowhere to go.")]
     [SerializeField] private Vector4 _moveShift = new Vector4(2f, -3f, 0f, 2f);
+    [Tooltip("The same when they leave a tired land in time, by choice: the journey brings them together.")]
+    [SerializeField] private Vector4 _tiredMoveShift = new Vector4(0f, 2f, 0f, 0f);
     [SerializeField] private Vector4 _deadLandShift = new Vector4(3f, -3f, 0f, 2f);
     [Tooltip("What Dogma, the Age of Reason... take from the leaning they silence (given back when they end).")]
     [SerializeField] private float _eventShift = 5f;
@@ -606,22 +608,22 @@ public partial class Civilisation
     public void LandTires(float livable, bool wearing)
     {
         string text = wearing
-            ? "What they learned to do wears it out. Ecology would let it heal, and so would kinder ideas, like altruism. Otherwise, one day they will have to leave."
-            : "It was always a hard place to live.";
+            ? "What they learned to do wears it out. Ecology would let it heal, and so would kinder ideas, like altruism. Otherwise, they will leave for a better one."
+            : "It was always a hard place to live. They will leave for a better one if they find it.";
         Notify(DisplayName + " : their land is tired (" + Mathf.RoundToInt(livable) + "% livable).");
         Chronicle("land", "A tired land", "The fields give less every year. " + text);
     }
 
     /// <summary>Their city moved to a better land.</summary>
-    public void Moved(string from, string to, float before, float after, int delay)
+    public void Moved(string from, string to, float before, float after, bool dead, int delay)
     {
-        string moved = Sway(_moveShift);
+        string moved = Sway(dead ? _moveShift : _tiredMoveShift);
         bool slowed = DelayResearch(delay);
-        Notify(DisplayName + " : their land is dead. The whole people moves" +
+        Notify(DisplayName + " : their land is " + (dead ? "dead" : "too tired") + ". The whole people moves" +
                (from == to ? " away" : " from " + from + " to " + to) + "." + Moved(moved));
         Chronicle("move", "The Great Move",
-            "Nothing grew any more. They packed the pots, the elders and the goats, and left " +
-            (from == to ? "for a place that looked the same, only alive" : "the " + from + " for the " + to) + ". Their land was " +
+            (dead ? "Nothing grew any more." : "Each harvest was poorer than the last, and they stopped waiting.") + " They packed the pots, the elders and the goats, and left " +
+            (from == to ? "for a place that looked the same, only greener" : "the " + from + " for the " + to) + ". Their land was " +
             Mathf.RoundToInt(before) + "% livable; the new one is " + Mathf.RoundToInt(after) + "%." +
             (slowed ? " Their research was set back " + delay + " years." : "") + MovedSentence(moved));
         Sfx.Play(Sfx.Kind.Rumble);

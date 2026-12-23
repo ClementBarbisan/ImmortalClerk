@@ -471,6 +471,8 @@ MonoBehaviour:
     extraWords: 0
     heardWords: []
     clash: 0
+    lastSpokenYear: 0
+    neglect: 0
     hints: []
     lastDisasterYear: 0
     nextDisasterYear: 0
@@ -478,22 +480,45 @@ MonoBehaviour:
     fallenYear: 0
     omen: 
     secondChance: 0
+    faith: 
+    conqueredBy: 
+    unheardSince: 0
+    peaceSince: 0
+    ashesYears: 0
+    secrets: []
+    nextEnvoyYear: 0
+    goal: 
+    goalsDone: []
+    city: {x: 0, y: 0}
+    nextMoveYear: 0
+    nextSufferYear: 0
+    landWarned: 0
+    tiredSince: 0
+    relics: []
+    nextExhibitionYear: 0
   turn: 0
   _prefabWordKeeper: {fileID: 6797882220972824072, guid: f963f762af685694f8c01f9f0330e7fe,
     type: 3}
   _parent: {fileID: 7035895}
   debug: 1
-  autosave: 0
+  autosaveSeconds: 10
   firstKeeperDelay: {x: 0, y: 4}
   loadedKeeperDelay: {x: 20, y: 29}
   keeperInterval: {x: 10, y: 19}
   wordKeep: 1
   lastTurn: 0
-  secondsPerYear: 1
+  secondsPerYear: 3
   speeds:
   - 1
   - 2
   - 4
+  unheardYears: 15
+  peaceYears: 80
+  ashesYears: 100
+  ruinsNeedArtefacts: 1
+  ruinsNeedHistory: 1
+  notInLibrary:
+  - aerospatial
 --- !u!1 &1263358401
 GameObject:
   m_ObjectHideFlags: 0
