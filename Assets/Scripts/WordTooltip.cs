@@ -38,6 +38,8 @@ public class WordTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHand
         _box.SetActive(true);
         _box.transform.SetAsLastSibling();
         _text.text = Describe();
+        // Sized to its new text at once, so it doesn't jump on the next frame.
+        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)_box.transform);
         Place();
     }
 
@@ -56,12 +58,7 @@ public class WordTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHand
     private void Update()
     {
         if (_shown == this && _box != null && _box.activeSelf)
-        {
-            // In ink: the theme writes text that isn't on a parchment panel in ivory.
-            _text.color = ArtNouveauPainter.Ink;
-            _text.outlineWidth = 0f;
             Place();
-        }
     }
 
     private string Describe()

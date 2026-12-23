@@ -144,7 +144,7 @@ public class Notifications : MonoBehaviour
     }
 
     /// <summary>
-    /// Sizes every box to its text again (the theme may change their font after they appear), and drops the
+    /// Sizes every box to its text again (the theme dresses them once, when they appear), and drops the
     /// oldest messages that no longer fit in the log.
     /// </summary>
     private void LateUpdate()

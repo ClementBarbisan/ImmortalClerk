@@ -18,8 +18,6 @@ public class ArtNouveauTheme : MonoBehaviour
     public string[] displayFonts = { "Gabriola", "Palatino Linotype", "Book Antiqua", "Georgia" };
     [Tooltip("Body font (everything else), from the fonts installed on the computer, first found wins.")]
     public string[] bodyFonts = { "Palatino Linotype", "Book Antiqua", "Georgia", "Cambria" };
-    [Tooltip("Seconds between two looks for new UI to dress.")]
-    public float scanInterval = 0.1f;
     [Tooltip("Draws an ornate gilded frame around the whole screen.")]
     public bool screenFrame = true;
     [Tooltip("Moves elements that sit on the screen frame or on a panel's ornate border inwards.")]
@@ -35,14 +33,14 @@ public class ArtNouveauTheme : MonoBehaviour
         { "UISprite", "Background", "InputFieldBackground", "UIMask", "Knob" };
 
     private readonly HashSet<int> _done = new HashSet<int>();
-    private readonly List<Image> _sliced = new List<Image>();
+    /// <summary>The graphics already seen enabled.</summary>
+    private readonly HashSet<int> _known = new HashSet<int>();
+    private readonly HashSet<Canvas> _toDress = new HashSet<Canvas>();
+    private bool _dressing;
     private readonly HashSet<int> _framedCanvases = new HashSet<int>();
-    private readonly Dictionary<int, float> _firstSeen = new Dictionary<int, float>();
     private readonly HashSet<int> _placed = new HashSet<int>();
-    private float _nextScan;
     private TMP_FontAsset _displayFont;
     private TMP_FontAsset _bodyFont;
-    private bool _fontsLoaded;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -54,57 +52,105 @@ public class ArtNouveauTheme : MonoBehaviour
         go.AddComponent<ArtNouveauTheme>();
     }
 
-    private void LateUpdate()
+    private void Awake()
     {
-        if (Time.unscaledTime < _nextScan)
-            return;
-        _nextScan = Time.unscaledTime + scanInterval;
-        if (!_fontsLoaded)
-            LoadFonts();
-
-        foreach (Canvas canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        LoadFonts();
+        if (keepOffBorders && screenFrame)
         {
-            if (!canvas.isRootCanvas)
-                continue;
-            if (screenFrame)
-                AddScreenFrame(canvas);
-            // Gauges first: their frames and emblems must not be styled as ordinary images.
-            foreach (Slider slider in canvas.GetComponentsInChildren<Slider>(true))
-                if (_done.Add(slider.GetInstanceID()))
-                    StyleGauge(slider);
-            // Images first, so texts know whether they sit on a button or a panel.
-            foreach (Image image in canvas.GetComponentsInChildren<Image>(true))
-                if (_done.Add(image.GetInstanceID()))
-                    StyleImage(image);
-            foreach (TMP_Text text in canvas.GetComponentsInChildren<TMP_Text>(true))
-            {
-                if (_done.Add(text.GetInstanceID()))
-                    StyleText(text);
-                if (text.CompareTag("Turn"))
-                {
-                    text.color = Color.black;
-                    text.fontSize = 36;
-                }
-                else if (text.CompareTag("Notifications"))
-                {
-                    text.color = Notifications.Instance.textColor;
-                    text.fontSize = Notifications.Instance.fontSize;
-                }
-            }
-            if (keepOffBorders)
-                KeepOffBorders(canvas);
+            // Civilisations and word keepers placed on the map also keep clear of the screen frame.
+            KeepOnScreen.ScreenInset = screenInset;
+            foreach (KeepOnScreen keep in FindObjectsByType<KeepOnScreen>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                keep.Refresh();
         }
-        FitSlicedBorders();
     }
 
-    private void Start()
+    private void OnEnable()
     {
-        if (!keepOffBorders || !screenFrame)
+        Canvas.preWillRenderCanvases += DressNew;
+    }
+
+    private void OnDisable()
+    {
+        Canvas.preWillRenderCanvases -= DressNew;
+    }
+
+    /// <summary>
+    /// Just before the UI is drawn: if something was enabled for the first time during this frame, it is dressed
+    /// now, so it is never seen plain. Otherwise nothing is touched.
+    /// </summary>
+    private void DressNew()
+    {
+        // Laying out the new elements comes back here.
+        if (_dressing)
             return;
-        // Civilisations and word keepers placed on the map also keep clear of the screen frame.
-        KeepOnScreen.ScreenInset = screenInset;
-        foreach (KeepOnScreen keep in FindObjectsByType<KeepOnScreen>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-            keep.Refresh();
+        Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        _toDress.Clear();
+        foreach (Canvas canvas in canvases)
+        {
+            // The enabled graphics of this canvas; those of the canvases inside it are in their own lists.
+            IList<Graphic> graphics = GraphicRegistry.GetGraphicsForCanvas(canvas);
+            bool any = false;
+            for (int i = 0; i < graphics.Count; i++)
+                any |= _known.Add(graphics[i].GetInstanceID());
+            if (any)
+                _toDress.Add(canvas.rootCanvas);
+        }
+        if (_toDress.Count == 0)
+            return;
+        _dressing = true;
+        try
+        {
+            // The new elements get their sizes first: how they are dressed depends on them.
+            Canvas.ForceUpdateCanvases();
+            foreach (Canvas canvas in _toDress)
+                Dress(canvas);
+            if (keepOffBorders)
+            {
+                // Their new fonts may have changed their sizes.
+                Canvas.ForceUpdateCanvases();
+                foreach (Canvas canvas in _toDress)
+                    KeepOffBorders(canvas);
+                // Columns of texts wrap again in the width that is left: settled now, or their rows would jump.
+                Canvas.ForceUpdateCanvases();
+                foreach (Canvas canvas in _toDress)
+                    foreach (ContentSizeFitter column in canvas.GetComponentsInChildren<ContentSizeFitter>(false))
+                        LayoutRebuilder.ForceRebuildLayoutImmediate((RectTransform)column.transform);
+            }
+        }
+        finally
+        {
+            _dressing = false;
+        }
+    }
+
+    private void Dress(Canvas canvas)
+    {
+        if (screenFrame)
+            AddScreenFrame(canvas);
+        // Gauges first: their frames and emblems must not be styled as ordinary images.
+        foreach (Slider slider in canvas.GetComponentsInChildren<Slider>(true))
+            if (_done.Add(slider.GetInstanceID()))
+                StyleGauge(slider);
+        // Images first, so texts know whether they sit on a button or a panel.
+        foreach (Image image in canvas.GetComponentsInChildren<Image>(true))
+            if (_done.Add(image.GetInstanceID()))
+                StyleImage(image);
+        foreach (TMP_Text text in canvas.GetComponentsInChildren<TMP_Text>(true))
+        {
+            if (!_done.Add(text.GetInstanceID()))
+                continue;
+            StyleText(text);
+            if (text.CompareTag("Turn"))
+            {
+                text.color = Color.black;
+                text.fontSize = 36;
+            }
+            else if (text.CompareTag("Notifications") && Notifications.Instance != null)
+            {
+                text.color = Notifications.Instance.textColor;
+                text.fontSize = Notifications.Instance.fontSize;
+            }
+        }
     }
 
     // ---------------------------------------------------------------- Keeping off the borders
@@ -112,31 +158,13 @@ public class ArtNouveauTheme : MonoBehaviour
     /// <summary>
     /// Moves each visible element inside the safe area of what it sits on: the screen inside its gold frame,
     /// or a parchment panel inside its gold lines and corner curls. Stretched elements are inset instead.
-    /// Each element is placed once, a scan after it appears (once its layout is done), and keeps its
-    /// children with it.
+    /// Each element is placed once, when it first appears, and keeps its children with it.
     /// </summary>
     private void KeepOffBorders(Canvas canvas)
     {
-        float now = Time.unscaledTime;
         foreach (RectTransform rect in canvas.GetComponentsInChildren<RectTransform>(false))
-        {
-            if (rect == canvas.transform)
-                continue;
-            int id = rect.GetInstanceID();
-            if (_placed.Contains(id))
-                continue;
-            if (!_firstSeen.TryGetValue(id, out float seen))
-            {
-                _firstSeen[id] = now;
-                continue;
-            }
-            if (now - seen < scanInterval * 0.5f)
-                continue;
-            _placed.Add(id);
-            _firstSeen.Remove(id);
-            if (TryGetSafeArea(rect, canvas, out Rect safe))
+            if (rect != canvas.transform && _placed.Add(rect.GetInstanceID()) && TryGetSafeArea(rect, canvas, out Rect safe))
                 Fit(rect, safe);
-        }
     }
 
     /// <summary>
@@ -297,7 +325,8 @@ public class ArtNouveauTheme : MonoBehaviour
         Button button = image.GetComponent<Button>();
         RectTransform rect = image.rectTransform;
         Vector2 size = rect.rect.size;
-        bool picture = !IsPlainSprite(image.sprite);
+        // A picture still being painted shows a plain parchment or a flower meanwhile.
+        bool picture = !IsPlainSprite(image.sprite) || image.GetComponent<PictureSlot>() != null;
         bool squareCard = size.x >= 60f && size.y >= 60f && Mathf.Abs(size.x - size.y) < size.x * 0.25f;
 
         if (picture || (button != null && squareCard))
@@ -433,7 +462,7 @@ public class ArtNouveauTheme : MonoBehaviour
         image.type = Image.Type.Sliced;
         image.fillCenter = true;
         image.color = new Color(1f, 1f, 1f, alpha);
-        _sliced.Add(image);
+        ArtNouveauBorder.Attach(image);
     }
 
     private void AddFrame(RectTransform target)
@@ -454,7 +483,7 @@ public class ArtNouveauTheme : MonoBehaviour
         frame.type = Image.Type.Sliced;
         frame.raycastTarget = false;
         _done.Add(frame.GetInstanceID());
-        _sliced.Add(frame);
+        ArtNouveauBorder.Attach(frame);
     }
 
     private void AddScreenFrame(Canvas canvas)
@@ -479,27 +508,6 @@ public class ArtNouveauTheme : MonoBehaviour
         _done.Add(frame.GetInstanceID());
     }
 
-    /// <summary>Shrinks the ornate corners of small elements so they never overlap.</summary>
-    private void FitSlicedBorders()
-    {
-        for (int i = _sliced.Count - 1; i >= 0; i--)
-        {
-            Image image = _sliced[i];
-            if (image == null)
-            {
-                _sliced.RemoveAt(i);
-                continue;
-            }
-            if (image.sprite == null)
-                continue;
-            Vector2 size = image.rectTransform.rect.size;
-            // The border in UI units (the sprites are painted with more pixels than units).
-            float border = Mathf.Max(image.sprite.border.x, image.sprite.border.y) * 100f / image.sprite.pixelsPerUnit;
-            float smallest = Mathf.Max(1f, Mathf.Min(size.x, size.y));
-            image.pixelsPerUnitMultiplier = Mathf.Max(1f, border * 2.1f / smallest);
-        }
-    }
-
     // ---------------------------------------------------------------- Texts
 
     private void StyleText(TMP_Text text)
@@ -514,6 +522,8 @@ public class ArtNouveauTheme : MonoBehaviour
             }
             return;
         }
+        // The tooltip writes in ink on its own ivory box.
+        bool tooltip = text.transform.parent != null && text.transform.parent.name == "Art Nouveau tooltip";
         // A picture card's name sits under it, on whatever is behind the card: only text on a teal button is ivory.
         Button button = text.GetComponentInParent<Button>();
         bool pictureCard = button != null && button.transform.Find("Art Nouveau frame") != null;
@@ -525,7 +535,11 @@ public class ArtNouveauTheme : MonoBehaviour
             AddFallback(font, text.font);
             text.font = font;
         }
-        if (onButton)
+        if (tooltip)
+        {
+            text.color = ArtNouveauPainter.Ink;
+        }
+        else if (onButton)
         {
             text.color = ArtNouveauPainter.Ivory;
         }
@@ -587,7 +601,6 @@ public class ArtNouveauTheme : MonoBehaviour
 
     private void LoadFonts()
     {
-        _fontsLoaded = true;
         _displayFont = LoadBundledFont(displayFontResource) ?? LoadFont(displayFonts);
         _bodyFont = LoadBundledFont(bodyFontResource) ?? LoadFont(bodyFonts);
         // <i> uses the real italic of the body font.
