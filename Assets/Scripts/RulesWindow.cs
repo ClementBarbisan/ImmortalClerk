@@ -11,7 +11,7 @@ public static class RulesWindow
     {
         { "Your part",
             "You are the immortal clerk. You never rule the peoples of the world: you speak to them, and your words " +
-            "shape what they believe, discover and become. One second is one year; the buttons at the bottom right " +
+            "shape what they believe, discover and become. The years pass by themselves; the buttons at the bottom right " +
             "stop the years or hurry them." },
         { "Speaking",
             "Click a people's name on the map to visit it. Choose a subject, a verb and an object, then Submit. Each word " +

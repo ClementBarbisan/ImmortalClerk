@@ -27,7 +27,7 @@ public class Player : MonoBehaviour
     [Min(1f)] public float autosaveSeconds = 10f;
     private float _nextSave;
 
-    [Header("Word keepers (in years: 1 year = 1 second)")]
+    [Header("Word keepers (in years: see secondsPerYear)")]
     [Tooltip("Years before the first word keeper of a new game, min and max (both included).")]
     public Vector2Int firstKeeperDelay = new Vector2Int(0, 4);
     [Tooltip("Years before the first word keeper after loading a saved game, min and max (both included).")]
@@ -43,7 +43,9 @@ public class Player : MonoBehaviour
     private bool _open;
 
     [Header("Speed")]
-    [Tooltip("The speeds of the one, two and three arrows buttons, in years per second.")]
+    [Tooltip("How long one year lasts, in seconds, at speed 1. The speeds below multiply it.")]
+    [Min(0.05f)] public float secondsPerYear = 1f;
+    [Tooltip("The speeds of the one, two and three arrows buttons: 2 is twice as fast.")]
     public float[] speeds = { 1f, 2f, 4f };
     /// <summary>0: paused, 1 to 3: that many arrows.</summary>
     private int _speedIndex = 1;
@@ -589,7 +591,7 @@ public class Player : MonoBehaviour
 
     void Update()
     {
-        _turns += Time.deltaTime * Speed;
+        _turns += Time.deltaTime * Speed / Mathf.Max(0.05f, secondsPerYear);
         if (Time.unscaledTime >= _nextSave)
             SaveGame();
         if (turn != (int)(_turns))

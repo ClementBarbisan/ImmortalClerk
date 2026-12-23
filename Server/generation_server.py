@@ -97,6 +97,9 @@ DEFAULT_CONFIG = {
         "model": "llama3.2:3b",
         "run_on_cpu": False,
         "keep_alive": "30m",
+        # The longest answer, in tokens (about 3/4 of a word each). The game's need about 150; the model
+        # sometimes never stops by itself, which would hold up the queue. 0: no limit.
+        "max_tokens": 400,
     },
 }
 
@@ -452,6 +455,9 @@ class Ollama:
         options = {"temperature": max(0.0, min(2.0, float(p.get("temperature", 0.9))))}
         if self.config["run_on_cpu"]:
             options["num_gpu"] = 0
+        limit = int(self.config["max_tokens"])
+        if limit > 0:
+            options["num_predict"] = limit
         body = {
             "model": self.config["model"],
             "stream": False,
@@ -464,6 +470,10 @@ class Ollama:
         started = time.time()
         try:
             reply = http_json(self.url + "/api/chat", body, timeout=600)
+            if reply.get("done_reason") == "length":
+                # Cut in the middle, so its JSON can't be read: another try usually ends well.
+                log("story  %-10s %-40.40s too long, trying again" % (job.client[:10], p.get("what", "")))
+                reply = http_json(self.url + "/api/chat", body, timeout=600)
         except urllib.error.HTTPError as e:
             raise BackendError(502, "Ollama refused the chat: %s %s" % (e.code, e.read()[:300]))
         except (urllib.error.URLError, OSError) as e:
@@ -471,6 +481,8 @@ class Ollama:
         content = (reply.get("message") or {}).get("content")
         if content is None:
             raise BackendError(502, "Ollama returned no answer.")
+        if reply.get("done_reason") == "length":
+            raise BackendError(502, "The answer was too long twice (ollama.max_tokens is %d)." % limit)
         log("story  %-10s %-40.40s %5.1f s" % (job.client[:10], p.get("what", ""), time.time() - started))
         return {"content": content}
 
