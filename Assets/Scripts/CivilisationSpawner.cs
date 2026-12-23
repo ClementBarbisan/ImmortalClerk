@@ -28,9 +28,12 @@ public class CivilisationSpawner : MonoBehaviour
         // The lands each civilisation holds, shown over the map.
         if (map.GetComponent<Territory>() == null)
             map.gameObject.AddComponent<Territory>();
-        // Expeditions, alliances and wars, once ships or flight are known.
+        // Expeditions, alliances and wars, once herding, ships or flight are known.
         if (map.GetComponent<Diplomacy>() == null)
             map.gameObject.AddComponent<Diplomacy>();
+        // Buildings, boats and smoke.
+        if (map.GetComponent<LivingMap>() == null)
+            map.gameObject.AddComponent<LivingMap>();
         // One more people once the stars were reached (Beyond the Sky achievement).
         int count = saved != null ? saved.peoples.Count : _maxCiv + (Achievements.Has(Achievements.Stars) ? 1 : 0);
         var spots = map.PickSettlements(count, _margin, _minDistance);
@@ -44,7 +47,8 @@ public class CivilisationSpawner : MonoBehaviour
             GameSave.Next = null;
             civ.name = i.ToString();
             // On its spot of the map, the whole button kept on screen (also if the window changes).
-            KeepOnScreen.PlaceAt((RectTransform)civ.OpenButton.transform, map.WorldPoint(spots[i]));
+            KeepOnScreen.PlaceAt((RectTransform)civ.OpenButton.transform,
+                map.WorldPoint(civ.data.city != Vector2.zero ? civ.data.city : spots[i]));
             civ.gameObject.layer = default;
             // Named now, from the seed (a civilisation loaded from a save keeps its name).
             if (string.IsNullOrEmpty(civ.data.civName))

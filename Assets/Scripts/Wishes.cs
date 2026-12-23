@@ -32,9 +32,9 @@ public static class Wishes
         new Wish { id = "hunger", plea = "Hunger walks among us.", techs = new[] { "farming", "herding", "irrigation", "cooking" }, hint = "words of food" },
         new Wish { id = "sea", plea = "We fear the sea.", techs = new[] { "navigation", "cartography", "trade" }, hint = "words of the sea and of travel" },
         new Wish { id = "sickness", plea = "Sickness spreads among us.", techs = new[] { "medicine", "biology", "chemistry" }, hint = "words of healing" },
-        new Wish { id = "memory", plea = "Our elders forget the old tales.", techs = new[] { "oral", "written", "mythology", "music", "printing" }, hint = "words of tales and memory" },
+        new Wish { id = "memory", plea = "Our elders forget the old tales.", techs = new[] { "oral", "written", "mythology", "music", "printing", "history", "archive" }, hint = "words of tales and memory" },
         new Wish { id = "enemies", plea = "Our enemies are many.", techs = new[] { "warfare", "strategy", "metallurgy", "diplomacy" }, hint = "words of war or of peace" },
-        new Wish { id = "legacy", plea = "We want to leave something that lasts.", techs = new[] { "architecture", "art", "theatre" }, hint = "words of building and art" },
+        new Wish { id = "legacy", plea = "We want to leave something that lasts.", techs = new[] { "architecture", "art", "theatre", "museum" }, hint = "words of building and art" },
     };
 
     public static Wish Find(string id)

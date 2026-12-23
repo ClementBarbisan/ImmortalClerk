@@ -86,6 +86,21 @@ public class JsonParser : MonoBehaviour
         public int peaceSince;
         /// <summary>Years of world war added up; peaceful years take them back.</summary>
         public int ashesYears;
+        /// <summary>The secret sentences this civilisation heard (Secrets ids).</summary>
+        public List<string> secrets;
+        /// <summary>The year from which this civilisation may send another envoy.</summary>
+        public int nextEnvoyYear;
+        /// <summary>In the player's own data: the task under way (Goals id), and those done in this world.</summary>
+        public string goal;
+        public List<string> goalsDone;
+        /// <summary>Where the city moved on the map (0,0: still where it was founded), the year from which it may
+        /// move again, and true once the player was warned that its land wears out.</summary>
+        public Vector2 city;
+        public int nextMoveYear;
+        public bool landWarned;
+        /// <summary>What it keeps from old ruins (see Relics), and the year of its museum's next exhibition.</summary>
+        public List<Relics.Relic> relics;
+        public int nextExhibitionYear;
     };
 
     /// <summary>One entry of a civilisation's journal.</summary>
@@ -102,6 +117,8 @@ public class JsonParser : MonoBehaviour
         public string tech;
         /// <summary>The word it's about (its picture is shown), if any.</summary>
         public string word;
+        /// <summary>The relic it's about (RelicPictures.Id; its picture is shown), if any.</summary>
+        public string relic;
     }
 
     [Serializable]

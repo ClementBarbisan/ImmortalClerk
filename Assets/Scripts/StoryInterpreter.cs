@@ -49,6 +49,104 @@ public class StoryInterpreter
         "simply, and a symbolic touch. Set it in this people's land and story. " +
         "The picture must contain no text, letters or numbers.";
 
+    private const string ReplyPrompt =
+        "You are the voice of an invented ancient people in a light-hearted strategy game. An immortal adviser has " +
+        "just told you a three-word sentence. You are told who you are and how much you trust the adviser. " +
+        "Answer in JSON with one field, \"reply\": one short spoken sentence of at most 18 words, in the first " +
+        "person plural, funny and in character, reacting to what the sentence means. Simple words, no insults, " +
+        "no quotation marks, and never explain yourself.";
+
+    private const string ReplyFormat =
+        "{\"type\":\"object\",\"properties\":{\"reply\":{\"type\":\"string\"}},\"required\":[\"reply\"]}";
+
+    /// <summary>What a people answers to a sentence (context.words); onDone receives null if there is nothing usable.</summary>
+    public IEnumerator Reply(Context context, int trust, bool misheard, Action<string> onDone)
+    {
+        StringBuilder user = new StringBuilder();
+        user.Append("People: ").Append(context.civilisation).Append('\n');
+        user.Append("Land: ").Append(context.land).Append('\n');
+        user.Append("Character: ").Append(context.values).Append('\n');
+        user.Append("Trust in the adviser: ").Append(trust).Append(" out of 100\n");
+        user.Append("The sentence, as you heard it: ").Append(context.words).Append('\n');
+        if (misheard)
+            user.Append("You find it a strange thing to say.\n");
+        string text = null;
+        yield return Chat(ReplyPrompt, user.ToString(), ReplyFormat, "the answer of " + context.civilisation,
+            content => text = content);
+        string reply = text != null ? ReadField(text, "reply") : null;
+        reply = reply?.Trim().Trim('"');
+        onDone(string.IsNullOrWhiteSpace(reply) || reply.Length > 160 ? null : reply);
+    }
+
+    private const string RuinsPrompt =
+        "You are the storyteller of an invented ancient people in a light-hearted strategy game. Your people just found " +
+        "the ruins of an older civilisation, and explains them through its own values: it sees itself in them, and is " +
+        "sure of being right, even if it is wrong. You are told what your people decided about them, what it has " +
+        "discovered, and what it lived through. It understands the stones only through what it knows: it recognises " +
+        "its own latest discovery in them, and is puzzled by anything it has not discovered. Never mention an " +
+        "invention that is not in its discoveries. If it told another story before, it has changed its mind. " +
+        "Answer in JSON with one field, \"story\": exactly three short sentences, at most 50 words in all: who they " +
+        "were, what the stones show, and how they ended. Speak as \"we\" and call them by their name. They died out long before " +
+        "your people came, so you never met, fought or ruled them. Keep what your people decided. Simple words, dry humour.";
+
+    private const string RuinsFormat =
+        "{\"type\":\"object\",\"properties\":{\"story\":{\"type\":\"string\"}},\"required\":[\"story\"]}";
+
+    /// <summary>A people's own story of old ruins; onDone receives null if there is nothing usable.</summary>
+    public IEnumerator ReadRuins(Context context, string ruins, string kind, string idea, string artefacts,
+        List<string> discoveries, string age, List<string> trials, string before, string rivalKind, Action<string> onDone)
+    {
+        StringBuilder user = new StringBuilder();
+        user.Append("Your people: ").Append(context.civilisation).Append('\n');
+        user.Append("Your values: ").Append(context.values).Append('\n');
+        user.Append("Your land: ").Append(context.land).Append('\n');
+        // The latest are the ones that count; a long list would drown them.
+        int first = Mathf.Max(0, discoveries.Count - 8);
+        user.Append("What you have discovered, the latest last: ").Append(discoveries.Count == 0
+            ? "nothing yet, only farming and speech; you live simply" : string.Join(", ", discoveries.GetRange(first, discoveries.Count - first)))
+            .Append('\n');
+        if (!string.IsNullOrEmpty(age))
+            user.Append("Your present age: ").Append(age).Append('\n');
+        if (trials.Count > 0)
+            user.Append("What you lived through: ").Append(string.Join(", ", trials)).Append('\n');
+        user.Append("The ruins of: the ").Append(ruins).Append('\n');
+        user.Append("What you decided they were: ").Append(kind).Append('\n');
+        user.Append("What you say so far: ").Append(idea).Append('\n');
+        user.Append("Found there: ").Append(artefacts).Append('\n');
+        if (!string.IsNullOrEmpty(before))
+            user.Append("What you used to say, and no longer believe: ").Append(before).Append('\n');
+        if (rivalKind != null)
+            user.Append("Another people wrongly says they were ").Append(rivalKind).Append(".\n");
+        string text = null;
+        yield return Chat(RuinsPrompt, user.ToString(), RuinsFormat, "the ruins of the " + ruins, content => text = content);
+        string story = text != null ? ReadField(text, "story")?.Trim() : null;
+        onDone(string.IsNullOrWhiteSpace(story) || story.Length < 40 || story.Length > 500 ? null : story);
+    }
+
+    private const string RelicPrompt =
+        "An invented ancient people keeps an object from old ruins, and tells a story about those ruins. The object is " +
+        "decorated with small pictures from that story. You are told the object, what the people believes it was, and the story. " +
+        "Answer in JSON with one field, \"motifs\": the two or three things to paint on the object, at most 10 words in all. " +
+        "Only animals, plants, people, buildings or simple shapes that the story itself names, in its own words. " +
+        "Don't name the object, the people or anything the story does not name. No text, letters or numbers.";
+
+    private const string RelicFormat =
+        "{\"type\":\"object\",\"properties\":{\"motifs\":{\"type\":\"string\"}},\"required\":[\"motifs\"]}";
+
+    /// <summary>What a people's story puts on a relic, for its picture; onDone receives null if there is nothing usable.</summary>
+    public IEnumerator DescribeRelic(Context context, string relic, string meaning, string story, Action<string> onDone)
+    {
+        StringBuilder user = new StringBuilder();
+        user.Append("The people: ").Append(context.civilisation).Append(", ").Append(context.values).Append('\n');
+        user.Append("The object: ").Append(relic).Append('\n');
+        user.Append("What they believe it was: ").Append(meaning).Append('\n');
+        user.Append("Their story: ").Append(story).Append('\n');
+        string text = null;
+        yield return Chat(RelicPrompt, user.ToString(), RelicFormat, "the picture of " + relic, content => text = content);
+        string motifs = text != null ? ReadField(text, "motifs")?.Trim() : null;
+        onDone(string.IsNullOrWhiteSpace(motifs) || motifs.Length > 120 ? null : motifs);
+    }
+
     private const string EraPrompt =
         "You are the chronicler of an invented ancient civilisation in a strategy game. " +
         "Years have passed since your last entry. You are told where this people lives, its neighbours, " +

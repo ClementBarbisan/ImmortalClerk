@@ -21,14 +21,15 @@ public class EraSummary : MonoBehaviour
     private TextMeshProUGUI _heading, _story, _shift;
     private float _hideAt;
 
-    public static void Show(string civName, int year, string title, string story, string shift, Sprite picture)
+    public static void Show(string civName, int year, string title, string story, string shift, Sprite picture,
+        System.Func<Sprite> better = null)
     {
         Transform canvas = UiKit.RootCanvas();
         if (canvas == null)
             return;
         if (_instance == null)
             _instance = new GameObject("Era summaries").AddComponent<EraSummary>();
-        _instance._waiting.Enqueue(() => _instance.Display(canvas, civName, year, title, story, shift, picture));
+        _instance._waiting.Enqueue(() => _instance.Display(canvas, civName, year, title, story, shift, picture, better));
     }
 
     private void Update()
@@ -47,7 +48,7 @@ public class EraSummary : MonoBehaviour
     }
 
     private void Display(Transform canvas, string civName, int year, string title, string story, string shift,
-        Sprite picture)
+        Sprite picture, System.Func<Sprite> better)
     {
         if (_card == null)
             Build(canvas);
@@ -56,7 +57,8 @@ public class EraSummary : MonoBehaviour
         _heading.text = "<smallcaps>" + civName + ", year " + year + "</smallcaps>\n<b>" + title + "</b>";
         _story.text = "<i>" + Shorten(story, 360) + "</i>";
         _shift.text = string.IsNullOrEmpty(shift) ? "Their leanings held steady." : "Their leanings moved: " + shift + ".";
-        _picture.sprite = picture;
+        // A better picture may arrive while the card is up.
+        PictureSlot.Show(_picture, () => better?.Invoke(), () => picture);
         _picture.transform.parent.gameObject.SetActive(picture != null);
         _hideAt = Time.unscaledTime + SecondsShown;
     }

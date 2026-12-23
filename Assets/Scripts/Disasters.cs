@@ -28,12 +28,44 @@ public static class Disasters
         public string wish;
         /// <summary>A wonder does no harm: it is only struck or spared in how they read it.</summary>
         public bool wonder;
+        /// <summary>How likely it is next to the others, where the land is dead and where it is healthy.</summary>
+        public float onDeadLand = 1f, onGoodLand = 1f;
+        /// <summary>The biomes where it is twice as likely.</summary>
+        public BiomeMap.Biome[] biomes = new BiomeMap.Biome[0];
+        /// <summary>True when what protects from it needs a living land: nothing does once the land is dead.</summary>
+        public bool needsLand;
+    }
+
+    /// <summary>
+    /// What will strike next: the state of the land decides a lot. health goes from 0 (dead land: famine, drought,
+    /// sickness) to 1 (healthy land: rich harvests).
+    /// </summary>
+    public static Disaster Pick(float health, BiomeMap.Biome biome)
+    {
+        float total = 0f;
+        foreach (Disaster disaster in All)
+            total += Likelihood(disaster, health, biome);
+        float pick = Random.value * total;
+        foreach (Disaster disaster in All)
+        {
+            pick -= Likelihood(disaster, health, biome);
+            if (pick < 0f)
+                return disaster;
+        }
+        return All[0];
+    }
+
+    private static float Likelihood(Disaster disaster, float health, BiomeMap.Biome biome)
+    {
+        return Mathf.Lerp(disaster.onDeadLand, disaster.onGoodLand, health) *
+               (System.Array.IndexOf(disaster.biomes, biome) >= 0 ? 2f : 1f);
     }
 
     public static readonly List<Disaster> All = new List<Disaster>
     {
         new Disaster
         {
+            onDeadLand = 3f, onGoodLand = 0.6f, biomes = new[] { BiomeMap.Biome.Desert, BiomeMap.Biome.Savanna },
             id = "drought", title = "The Great Drought",
             struck = "The rains did not come. Fields turned to dust and a land was abandoned.",
             spared = "The rains did not come, but their {0} kept the fields green.",
@@ -43,6 +75,7 @@ public static class Disasters
         },
         new Disaster
         {
+            onDeadLand = 2f, onGoodLand = 0.7f, biomes = new[] { BiomeMap.Biome.Swamp, BiomeMap.Biome.Jungle },
             id = "plague", title = "The Plague",
             struck = "A sickness swept through the towns. Many died, and a land was left empty.",
             spared = "A sickness came, but their {0} stopped it before it spread.",
@@ -52,6 +85,7 @@ public static class Disasters
         },
         new Disaster
         {
+            onDeadLand = 1.5f, onGoodLand = 0.8f, biomes = new[] { BiomeMap.Biome.Swamp, BiomeMap.Biome.Beach },
             id = "flood", title = "The Flood",
             struck = "The rivers burst their banks and swept a land away.",
             spared = "The rivers rose, but their {0} held the water back.",
@@ -61,6 +95,7 @@ public static class Disasters
         },
         new Disaster
         {
+            onDeadLand = 8f, onGoodLand = 0.3f, needsLand = true,
             id = "famine", title = "The Famine",
             struck = "The harvests failed year after year, and the hungry turned on each other.",
             spared = "The harvests failed, but their {0} fed everyone.",
@@ -79,6 +114,7 @@ public static class Disasters
         },
         new Disaster
         {
+            onDeadLand = 1f, onGoodLand = 1f, biomes = new[] { BiomeMap.Biome.Beach },
             id = "storm", title = "The Great Storm",
             struck = "A storm wrecked their boats and their coasts; they no longer dared to sail.",
             spared = "A great storm came, but their {0} read the skies and the ships stayed in port.",
@@ -96,6 +132,7 @@ public static class Disasters
         },
         new Disaster
         {
+            onDeadLand = 0f, onGoodLand = 1.8f,
             id = "harvest", title = "The Golden Harvest", wonder = true,
             struck = "The harvest was the richest anyone remembered, and they feasted for a season.",
             spared = "The harvest was the richest anyone remembered, and their {0} filled the stores for years.",

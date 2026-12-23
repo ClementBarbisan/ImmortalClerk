@@ -20,6 +20,12 @@ public class StartMenu : MonoBehaviour
         deedsRect.sizeDelta = new Vector2(170f, 44f);
         deedsRect.anchoredPosition = new Vector2(-70f, 70f);
 
+        Button secrets = UiKit.MakeButton(canvas, "Secrets", 18f, Secrets.Open);
+        RectTransform secretsRect = (RectTransform)secrets.transform;
+        secretsRect.anchorMin = secretsRect.anchorMax = secretsRect.pivot = new Vector2(1f, 0f);
+        secretsRect.sizeDelta = new Vector2(170f, 44f);
+        secretsRect.anchoredPosition = new Vector2(-70f, 124f);
+
         Button rules = UiKit.MakeButton(canvas, "How to play", 18f, RulesWindow.Open);
         RectTransform rulesRect = (RectTransform)rules.transform;
         rulesRect.anchorMin = rulesRect.anchorMax = rulesRect.pivot = Vector2.zero;
@@ -27,6 +33,15 @@ public class StartMenu : MonoBehaviour
         rulesRect.anchoredPosition = new Vector2(70f, 70f);
 
         // The game left in progress, if there is one.
+        if (!SaveFile.CanKeep)
+        {
+            TMPro.TextMeshProUGUI warning = UiKit.Text(canvas, "No storage",
+                "Your browser blocks this site's data: the game will be lost when you leave the page.", 14f,
+                TMPro.TextAlignmentOptions.Center);
+            warning.color = ArtNouveauPainter.Ivory;
+            UiKit.Stretch(warning.rectTransform, new Vector2(0.2f, 0f), new Vector2(0.8f, 0f), new Vector2(0f, 36f),
+                new Vector2(0f, 60f));
+        }
         GameSave.State saved = GameSave.Read();
         if (saved != null)
         {
@@ -37,9 +52,9 @@ public class StartMenu : MonoBehaviour
             resumeRect.anchoredPosition = new Vector2(0f, -120f);
         }
 
-        // Always there, but pale when there is nothing to erase: no saved game and no achievement.
+        // Always there, but pale when there is nothing to erase: no saved game, no achievement and no secret found.
         Button reset = UiKit.MakeButton(canvas, "Reset", 18f, () => ResetWindow.Open(saved, EraseAll));
-        reset.interactable = saved != null || Achievements.Any;
+        reset.interactable = saved != null || Achievements.Any || Secrets.Found > 0;
         RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = new Vector2(0.5f, 0.5f);
         resetRect.sizeDelta = new Vector2(170f, 44f);
@@ -96,11 +111,12 @@ public class StartMenu : MonoBehaviour
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
     }
 
-    /// <summary>Erases the saved game and the achievements, and shows the menu without them.</summary>
+    /// <summary>Erases the saved game, the achievements and the secrets found, and shows the menu without them.</summary>
     private void EraseAll()
     {
         GameSave.Delete();
         Achievements.Delete();
+        Secrets.Delete();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 

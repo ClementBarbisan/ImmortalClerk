@@ -188,6 +188,8 @@ public partial class Civilisation : MonoBehaviour
         string folder = TechImageGenerator.ImageFolder(gameObject.name);
         if (_freshStart && Directory.Exists(folder))
             Directory.Delete(folder, true);
+        if (_freshStart)
+            RelicPictures.Forget(gameObject.name);
 
         TechImageLibrary.Changed += OnTechImagesChanged;
         if (!TechImageLibrary.StartImagesRequested)
@@ -706,7 +708,9 @@ public partial class Civilisation : MonoBehaviour
         {
             folder = gameObject.name,
             civilisation = DisplayName,
-            land = StoryInterpreter.DescribeLand(position),
+            land = StoryInterpreter.DescribeLand(position) +
+                   (Territory.Instance != null && Territory.Instance.LivableOf(this) < Territory.Instance.tired
+                       ? " Their land is worn out and feeds them badly." : ""),
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
             values = (_imageGenerator.DescribeLeanings(_currentValues) + " " +
                       Concepts.Describe(Concepts.Of(data))).Trim(),
@@ -762,6 +766,7 @@ public partial class Civilisation : MonoBehaviour
                                 ? "."
                                 : ", taught by the sentence \"" + tech.imagePhrase + "\"."), null, newWord);
                     TakeConcept(tech.name);
+                    DiscoveredForRelics(tech.name);
                     if (tech.name == "aerospatial")
                     {
                         // Their strongest leaning decides how the story ends.
@@ -804,6 +809,9 @@ public partial class Civilisation : MonoBehaviour
         if (_words.Length != 3)
             return;
 
+        // They may hear a word wrong: from here on, the sentence is what they heard.
+        List<string> said = GetSentenceWords();
+        bool misheard = Mishear();
         // The words are always heard by the civilisation, whether or not they lead to a new technology.
         List<string> wordTechs = GetWordTechs();
         int techIndex = FindNewTech(wordTechs, out string knownTech);
@@ -833,6 +841,13 @@ public partial class Civilisation : MonoBehaviour
         foreach (Word word in _words)
             if (word.technos != null)
                 sentenceTechs.Add(word.technos.name);
+        if (misheard)
+        {
+            string mistake = "You said \"" + string.Join(" ", said) + "\", but they heard \"" +
+                             string.Join(" ", sentence) + "\".";
+            Notify(DisplayName + " : " + mistake);
+            _journal?.Add("misheard", "A misunderstanding", mistake + " The more they trust you, the better they listen.");
+        }
         // Words heard too often lately move them less.
         float freshness = SentenceFreshness(sentence);
         _currentValues += Vector4.Scale((tmpObject + tmpVerb),
@@ -850,8 +865,12 @@ public partial class Civilisation : MonoBehaviour
         RememberStyleWords(sentence);
         RememberHeard(sentence);
         Achievements.Add(Achievements.Orator);
+        float clashBefore = data.clash;
         CheckClash(valuesBefore);
+        bool troubled = data.clash > clashBefore;
+        bool wished = CurrentWish != null;
         CheckWish(sentenceTechs, valuesBefore);
+        bool answered = wished && CurrentWish == null;
         if (_techFound)
         {
             // The word it brings is learned when the research ends (AddTurn), not now: only whether they
@@ -864,8 +883,18 @@ public partial class Civilisation : MonoBehaviour
         }
         WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
             valuesBefore);
+        bool secret = CheckSecret(sentence);
         UpdateValueEvents();
         CheckCollapse();
+        // The card of a secret sentence speaks for them.
+        if (!secret && !done)
+            Answer(misheard ? Replies.Mood.Misheard
+                : answered ? Replies.Mood.Answered
+                : troubled ? Replies.Mood.Troubled
+                : _techFound ? Replies.Mood.Idea
+                : freshness < 0.75f ? Replies.Mood.Stale
+                : _trustIndice.value < 35f ? Replies.Mood.Distrust
+                : Replies.Mood.Plain, sentence, !_techFound);
 
         for (int i = 0; i < _words.Length; i++)
         {
@@ -1609,6 +1638,7 @@ public partial class Civilisation : MonoBehaviour
             _trustIndice.colors = _normalColors;
         }
         _words = _resultPanel.GetComponentsInChildren<Word>();
+        UpdateReply();
         if (_words.Length != 3)
         {
             _autoTechText.text = "";

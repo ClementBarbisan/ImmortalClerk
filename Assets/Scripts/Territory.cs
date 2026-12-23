@@ -14,7 +14,7 @@ using UnityEngine.UI;
 /// The lands are shown over the map in each civilisation's colour. They are made anew each game, and kept in its save.
 /// </summary>
 [RequireComponent(typeof(BiomeMap))]
-public class Territory : MonoBehaviour
+public partial class Territory : MonoBehaviour
 {
     public static Territory Instance { get; private set; }
 
@@ -87,6 +87,13 @@ public class Territory : MonoBehaviour
     /// <summary>True once the lands are shared out.</summary>
     public bool Ready => _owner != null;
 
+    /// <summary>A copy of the coloured lands, drawn over the map, which outlives them.</summary>
+    public Texture2D CopyPicture()
+    {
+        Paint();
+        return Instantiate(_texture);
+    }
+
     /// <summary>How many lands a civilisation holds.</summary>
     public int LandsOf(Civilisation civ)
     {
@@ -118,6 +125,8 @@ public class Territory : MonoBehaviour
                 Build();
             return;
         }
+        UpdateHabitat(year);
+        UpdateRuins(year);
         if (year - _lastTurnYear >= yearsPerTurn)
         {
             _lastTurnYear = year;
@@ -158,7 +167,9 @@ public class Territory : MonoBehaviour
         // Each land near a city goes to the nearest one; the city's own land always does.
         foreach (Civilisation civ in _civs)
         {
-            int capital = CellAt(_map.MapPoint(civ.OpenButton.transform.position));
+            Vector2 city = civ.data.city != Vector2.zero ? civ.data.city : _map.MapPoint(civ.OpenButton.transform.position);
+            int capital = CellAt(city);
+            _cityAt[civ] = city;
             _capital[civ] = capital;
             _isLand[capital] = true;
         }
@@ -182,6 +193,8 @@ public class Territory : MonoBehaviour
         foreach (Civilisation civ in _civs)
             _owner[_capital[civ]] = civ;
         Restore(GameSave.Loaded);
+        StartHabitat(GameSave.Loaded);
+        StartRuins(GameSave.Loaded);
 
         _lastTurnYear = Player.Instance.turn;
         BuildOverlay();
@@ -194,6 +207,9 @@ public class Territory : MonoBehaviour
     public void Save(GameSave.State state)
     {
         state.landsAcross = _cols;
+        state.landWear.AddRange(_wear);
+        state.ruins.AddRange(_sites);
+        state.keepsRelics = true;
         foreach (Civilisation owner in _owner)
             state.lands.Add(owner == null ? -1 : state.peoples.FindIndex(x => x.name == owner.name));
     }
@@ -332,9 +348,17 @@ public class Territory : MonoBehaviour
             {
                 int p = y * width + x;
                 Civilisation owner = holder[p];
-                if (owner == null)
+                if (!_landPixel[p])
                     continue;
                 int land = _pixelLand[p];
+                // A worn land turns to dust, whoever holds it.
+                float dust = Mathf.Clamp01(_wear[land] / 60f);
+                if (owner == null)
+                {
+                    if (dust > 0.05f || _flash[land] > 0f)
+                        pixels[p] = new Color(Dust.r, Dust.g, Dust.b, dust * 0.65f);
+                    continue;
+                }
                 // A border where a neighbouring pixel (up to 2 away) is held by someone else, or no one,
                 // except the sea: the coast is border enough.
                 bool edge = false;
@@ -356,6 +380,7 @@ public class Territory : MonoBehaviour
                     colour = ColourOf(owner);
                     // A civilisation that turned away fades.
                     colour.a = owner.done ? tint * 0.4f : tint;
+                    colour = Color.Lerp(colour, new Color(Dust.r, Dust.g, Dust.b, 0.75f), dust * 0.7f);
                 }
                 if (_flash[land] > 0f)
                 {
@@ -467,6 +492,10 @@ public class Territory : MonoBehaviour
         for (int i = 0; i < _owner.Length; i++)
         {
             if (!_isLand[i] || _owner[i] == civ || Diplomacy.AreAllies(civ, _owner[i]))
+                continue;
+            // Nor by force, during a truce.
+            if (conquest && _owner[i] != null && Diplomacy.Instance != null &&
+                Diplomacy.Instance.TruceLeft(civ, _owner[i]) > 0)
                 continue;
             bool borders = Borders(i, civ);
             if (conquest && _owner[i] != null && CanTake(i, civ, true) && Diplomacy.AtWar(civ, _owner[i]) &&

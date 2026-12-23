@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using UnityEngine;
 
 /// <summary>
@@ -10,7 +9,8 @@ using UnityEngine;
 public static class Achievements
 {
     public const string FirstLight = "first", Listener = "listener", Shield = "shield", Friends = "friends",
-        Scholars = "scholars", Orator = "orator", Elder = "elder", Mourner = "mourner", Stars = "stars";
+        Scholars = "scholars", Orator = "orator", Elder = "elder", Mourner = "mourner", Stars = "stars",
+        Whisperer = "whisperer";
 
     public class Achievement
     {
@@ -42,6 +42,9 @@ public static class Achievements
         new Achievement { id = Elder, title = "The Immortal Clerk", target = 300,
             goal = "Reach the year 300.",
             reward = "Swift ages: the three arrows go twice as fast." },
+        new Achievement { id = Whisperer, title = "The Whisperer", target = 6,
+            goal = "Find 6 secret sentences.",
+            reward = "Sharp ears: the clues to the other secret sentences also give their last word." },
         new Achievement { id = Mourner, title = "What Silence Teaches",
             goal = "A people turns away from you.",
             reward = "Second chance: once a game, a people about to turn away forgives you." },
@@ -63,7 +66,7 @@ public static class Achievements
     /// <summary>The achievements earned since the current game began, for its summary.</summary>
     public static readonly List<Achievement> EarnedThisGame = new List<Achievement>();
 
-    private static string FilePath => Application.persistentDataPath + "/achievements.json";
+    private const string FileName = "achievements.json";
 
     // Read again at each launch, also in an editor that keeps statics between two plays.
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -81,12 +84,13 @@ public static class Achievements
                 return _save;
             try
             {
-                if (File.Exists(FilePath))
-                    _save = JsonUtility.FromJson<Save>(File.ReadAllText(FilePath));
+                string text = SaveFile.Read(FileName);
+                if (!string.IsNullOrEmpty(text))
+                    _save = JsonUtility.FromJson<Save>(text);
             }
             catch (Exception e)
             {
-                Debug.LogWarning("[Achievements] Can't read " + FilePath + ": " + e.Message);
+                Debug.LogWarning("[Achievements] Can't read them: " + e.Message);
             }
             return _save ??= new Save();
         }
@@ -100,15 +104,7 @@ public static class Achievements
     {
         _save = new Save();
         EarnedThisGame.Clear();
-        try
-        {
-            File.Delete(FilePath);
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[Achievements] Can't delete " + FilePath + ": " + e.Message);
-        }
-        GameSave.Sync();
+        SaveFile.Delete(FileName);
     }
 
     /// <summary>True once the achievement is earned: its feature is unlocked.</summary>
@@ -157,15 +153,7 @@ public static class Achievements
                 Notifications.Instance.AddText("Achievement: " + achievement.title + "\n" + achievement.reward);
             Sfx.Play(Sfx.Kind.Chime);
         }
-        try
-        {
-            File.WriteAllText(FilePath, JsonUtility.ToJson(Data));
-            GameSave.Sync();
-        }
-        catch (Exception e)
-        {
-            Debug.LogWarning("[Achievements] Can't write " + FilePath + ": " + e.Message);
-        }
+        SaveFile.Write(FileName, JsonUtility.ToJson(Data));
     }
 
     // ---------------------------------------------------------------- Window
@@ -189,6 +177,12 @@ public static class Achievements
         UiKit.Clear(content);
         UiKit.Text(content, "Intro", "<i>" + Data.unlocked.Count + " of " + All.Count +
                                      " earned. What they unlock is yours in every game.</i>", 15f);
+        RectTransform links = UiKit.Row(content);
+        UnityEngine.UI.Button secrets = UiKit.MakeButton(links,
+            "Secret sentences: " + Secrets.Found + " of " + Secrets.All.Count, 15f, Secrets.Open);
+        UnityEngine.UI.LayoutElement size = secrets.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+        size.minWidth = size.preferredWidth = 240f;
+        size.minHeight = size.preferredHeight = 36f;
         foreach (Achievement achievement in All)
         {
             bool earned = Has(achievement.id);

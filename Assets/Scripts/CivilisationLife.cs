@@ -37,11 +37,21 @@ public partial class Civilisation
     [SerializeField] private float _maxNeglect = 40f;
     [Tooltip("Part of that lost trust a sentence gives back at once; the rest returns one point a year.")]
     [SerializeField, Range(0f, 1f)] private float _neglectForgiven = 0.5f;
+    [Tooltip("Time weighs on trust, hardly on the leanings: how much the strongest one grows and the weakest one " +
+             "fades each year, and how much more once your silence weighs on them. Keep both very small.")]
+    [SerializeField, Min(0f)] private float _driftPerYear = 0f;
+    [SerializeField, Min(0f)] private float _silentDrift = 0.01f;
+    [Tooltip("The player is warned when a leaning gets this close to the end of its people (2 or 100).")]
+    [SerializeField, Min(0f)] private float _edgeWarning = 12f;
 
     [Header("Disasters")]
     [Tooltip("Years before the first disaster or wonder, and between two, min and max.")]
     [SerializeField] private Vector2Int _firstDisaster = new Vector2Int(35, 70);
-    [SerializeField] private Vector2Int _yearsBetweenDisasters = new Vector2Int(45, 90);
+    [SerializeField] private Vector2Int _yearsBetweenDisasters = new Vector2Int(40, 75);
+    [Tooltip("The state of the land changes those years: this many times them on a dead land, and on a healthy one.")]
+    [SerializeField] private Vector2 _disasterYearsByLand = new Vector2(0.6f, 1.15f);
+    [Tooltip("How much harder a disaster strikes on a dead land (0.5: half as much again).")]
+    [SerializeField, Min(0f)] private float _harderOnDeadLand = 0.5f;
 
     [Header("Words shared")]
     [Tooltip("Years between two words learned from each ally.")]
@@ -55,6 +65,8 @@ public partial class Civilisation
     [SerializeField] private Vector4 _warShift = new Vector4(0f, -4f, 0f, 6f);
     [SerializeField] private Vector4 _peaceShift = new Vector4(0f, 4f, 0f, -5f);
     [SerializeField] private Vector4 _allianceShift = new Vector4(0f, 5f, 2f, -3f);
+    [Tooltip("For both peoples, when the player has one leave an alliance.")]
+    [SerializeField] private Vector4 _breakShift = new Vector4(0f, -4f, 0f, 2f);
     [SerializeField] private Vector4 _expeditionShift = new Vector4(0f, 1f, 3f, 0f);
     [SerializeField] private Vector4 _ruinsShift = new Vector4(3f, 0f, 3f, 0f);
     [Tooltip("For each land taken from another people, and for the people that loses it (at most every Territory turn).")]
@@ -62,6 +74,9 @@ public partial class Civilisation
     [SerializeField] private Vector4 _landConqueredLossShift = new Vector4(1f, 0f, 0f, 1f);
     [SerializeField] private Vector4 _landConvertedShift = new Vector4(1f, 0f, 0f, 0f);
     [SerializeField] private Vector4 _landConvertedLossShift = new Vector4(-1f, 1f, 0f, 0f);
+    [Tooltip("For a people whose dead land made it move, and for one that has nowhere to go.")]
+    [SerializeField] private Vector4 _moveShift = new Vector4(2f, -3f, 0f, 2f);
+    [SerializeField] private Vector4 _deadLandShift = new Vector4(3f, -3f, 0f, 2f);
     [Tooltip("What Dogma, the Age of Reason... take from the leaning they silence (given back when they end).")]
     [SerializeField] private float _eventShift = 5f;
     [Tooltip("How fast the sliders glide to their new place after an event, in points per second.")]
@@ -70,7 +85,7 @@ public partial class Civilisation
     private bool _swayed;
     private float _clashYears;
 
-    public enum Encounter { War, Peace, Alliance, Expedition, Ruins }
+    public enum Encounter { War, Peace, Alliance, Break, Expedition, Ruins }
 
     /// <summary>An event of Diplomacy moves the leanings. Returns how, for the journal (null if nothing moved).</summary>
     public string Sway(Encounter encounter)
@@ -78,6 +93,7 @@ public partial class Civilisation
         return Sway(encounter == Encounter.War ? _warShift
             : encounter == Encounter.Peace ? _peaceShift
             : encounter == Encounter.Alliance ? _allianceShift
+            : encounter == Encounter.Break ? _breakShift
             : encounter == Encounter.Ruins ? _ruinsShift : _expeditionShift);
     }
 
@@ -114,7 +130,9 @@ public partial class Civilisation
             return;
         string moved = Sway(concept.lean);
         Notify(DisplayName + " : " + concept.id + " takes hold. They " + concept.text + "." + Moved(moved));
+        string land = Territory.LandEffect(tech);
         _journal?.Add("event", "The age of " + concept.id, concept.origin + " From now on they " + concept.text + "." +
+                                                           (land != null ? " " + land : "") +
                                                            MovedSentence(moved));
         Debug.Log("[Concepts] " + DisplayName + ": " + concept.id + Moved(moved) + ".");
     }
@@ -188,8 +206,14 @@ public partial class Civilisation
         // Wars, alliances and lands may have pushed a leaning past a level since last year.
         UpdateValueEvents();
         UpdateNeglect(year);
+        Drift();
+        if (done)
+            return;
         UpdateWish(year);
         UpdateDisasters(year);
+        UpdateRelics(year);
+        if (done)
+            return;
         // Twice as often with the Peacemaker achievement.
         int allyYears = Achievements.Has(Achievements.Friends) ? Mathf.Max(1, _yearsPerAllyWord / 2) : _yearsPerAllyWord;
         if (year > 0 && allyYears > 0 && year % allyYears == 0 && data.allies != null)
@@ -237,6 +261,50 @@ public partial class Civilisation
                 "You had not spoken to them for " + (year - data.lastSpokenYear) + " years. " +
                 "Their trust in you fades a little each year, until you speak to them again.");
         }
+    }
+
+    /// <summary>In silence their strongest leaning grows, and their weakest one fades, by next to nothing each year.</summary>
+    private void Drift()
+    {
+        int strongest = 0, weakest = 0;
+        for (int i = 1; i < 4; i++)
+        {
+            if (_currentValues[i] > _currentValues[strongest])
+                strongest = i;
+            if (_currentValues[i] < _currentValues[weakest])
+                weakest = i;
+        }
+        float drift = _driftPerYear + (data.neglect > 0f ? _silentDrift : 0f);
+        if (drift > 0f && strongest != weakest)
+        {
+            _currentValues[strongest] = Mathf.Min(100f, _currentValues[strongest] + drift);
+            _currentValues[weakest] = Mathf.Max(0f, _currentValues[weakest] - drift);
+            // Without _swayed: so small a step every year would only make the sliders flash green and red.
+            _trustIndice.value = ComputeNextTrustIndice();
+        }
+        WarnOfEdge(strongest, weakest);
+        CheckCollapse();
+    }
+
+    private bool _edgeWarned;
+
+    /// <summary>Tells the player once that a leaning is about to cost them this people, until it is out of danger.</summary>
+    private void WarnOfEdge(int strongest, int weakest)
+    {
+        string[] names = { "religion", "social life", "science", "conquest" };
+        bool high = _currentValues[strongest] >= 100f - _edgeWarning;
+        bool low = _currentValues[weakest] <= 2f + _edgeWarning;
+        if (!high && !low)
+        {
+            _edgeWarned = false;
+            return;
+        }
+        if (_edgeWarned)
+            return;
+        _edgeWarned = true;
+        Notify(DisplayName + " : they are close to the edge! Their " + names[low ? weakest : strongest] + " is almost " +
+               (low ? "gone" : "all they are") + ". Speak to them before you lose them.");
+        Sfx.Play(Sfx.Kind.Wish);
     }
 
     /// <summary>The player told them a sentence: the silence is over and partly forgiven.</summary>
@@ -315,7 +383,7 @@ public partial class Civilisation
         data.extraWords++;
         data.nextWishYear = Player.Instance.turn + RandomRange(_yearsBetweenWishes);
         data.clash = Mathf.Max(0f, data.clash - _wishTrust);
-        AddTrustBonus(_wishTrust, 40f);
+        AddTrustBonus(_wishTrust, 30f);
         Notify(DisplayName + " : you answered them - trust grows, and they will learn one more word.");
         _journal?.Add("wish", "A plea answered",
             "They had said \"" + wish.plea + "\", and your words answered them. Their trust in you grew, " +
@@ -414,22 +482,29 @@ public partial class Civilisation
                 ShowOmen(year);
             return;
         }
-        data.nextDisasterYear = year + RandomRange(_yearsBetweenDisasters);
+        float health = LandHealth;
+        data.nextDisasterYear = year + Mathf.Max(1, Mathf.RoundToInt(RandomRange(_yearsBetweenDisasters) *
+                                Mathf.Lerp(_disasterYearsByLand.x, _disasterYearsByLand.y, health)));
         Disasters.Disaster disaster = Disasters.All.Find(d => d.id == data.omen) ??
-                                      Disasters.All[Random.Range(0, Disasters.All.Count)];
+                                      Disasters.Pick(health, Territory.Instance != null ? Territory.Instance.HomeOf(this) : BiomeMap.Biome.Grassland);
         data.omen = "";
         Strike(disaster, year);
     }
 
     private const int OmenYears = 20;
 
+    /// <summary>The health of their land, from 0 (dead) to 1.</summary>
+    private float LandHealth => Territory.Instance != null ? Territory.Instance.HealthOf(this) : 1f;
+
     /// <summary>Chooses what will strike next and announces it (the Forewarned achievement).</summary>
     private void ShowOmen(int year)
     {
-        Disasters.Disaster next = Disasters.All[Random.Range(0, Disasters.All.Count)];
+        Disasters.Disaster next = Disasters.Pick(LandHealth, Territory.Instance != null ? Territory.Instance.HomeOf(this) : BiomeMap.Biome.Grassland);
         data.omen = next.id;
         string protector = Disasters.Protector(next, data);
-        string help = protector != null
+        string help = next.needsLand && LandHealth <= 0f
+            ? "Nothing grows on their dead land: only a new home, or a land that heals, would save them."
+            : protector != null
             ? "Their " + protector + " will serve them well."
             : (next.wonder ? "They would make the most of it with " : "They would be protected by ") +
               string.Join(" or ", next.protectors) + ".";
@@ -442,13 +517,22 @@ public partial class Civilisation
     private void Strike(Disasters.Disaster disaster, int year)
     {
         data.lastDisasterYear = year;
-        string protector = Disasters.Protector(disaster, data);
+        float health = LandHealth;
+        // No cook can feed a people from a dead land.
+        bool barren = disaster.needsLand && health <= 0f;
+        string protector = barren ? null : Disasters.Protector(disaster, data);
         bool spared = protector != null;
         if (spared)
             Achievements.Add(Achievements.Shield);
         string text = spared ? string.Format(disaster.spared, protector) : disaster.struck;
+        bool wornLand = !spared && !disaster.wonder && health < 0.35f && disaster.onDeadLand > disaster.onGoodLand;
+        if (wornLand)
+            text += barren ? " Their land is dead, and there was nothing left to harvest, to herd or to cook."
+                : " Their worn land made it worse.";
+        float harder = spared || disaster.wonder || disaster.onDeadLand <= disaster.onGoodLand
+            ? 1f : 1f + _harderOnDeadLand * (1f - health);
         Vector4 before = _currentValues;
-        _currentValues += spared ? disaster.sparedShift : disaster.struckShift;
+        _currentValues += spared ? disaster.sparedShift : disaster.struckShift * harder;
         _currentValues = Vector4.Max(Vector4.zero, Vector4.Min(_currentValues, Vector4.one * 100f));
         _swayed = true;
         string moved = CivilisationJournal.DescribeShift(before, _currentValues);
@@ -458,16 +542,9 @@ public partial class Civilisation
                 text += " (a land lost)";
             if (disaster.delayYears > 0)
             {
-                bool slowed = false;
-                foreach (JsonParser.Technos tech in data.TechnologyTree)
-                {
-                    if (!tech.useable || tech.learned)
-                        continue;
-                    tech.time += disaster.delayYears;
-                    slowed = true;
-                }
-                if (slowed)
-                    text += " Their research was set back " + disaster.delayYears + " years.";
+                int delay = Mathf.RoundToInt(disaster.delayYears * harder);
+                if (DelayResearch(delay))
+                    text += " Their research was set back " + delay + " years.";
             }
         }
         _trustIndice.value = ComputeNextTrustIndice();
@@ -475,7 +552,8 @@ public partial class Civilisation
             data.recentDisasters = new List<string>();
         data.recentDisasters.Add(disaster.title + (spared ? " (weathered thanks to " + protector + ")" : ""));
 
-        Notify(DisplayName + " : " + disaster.title + (spared ? " - " + protector + " saved them." : "!") + Moved(moved));
+        Notify(DisplayName + " : " + disaster.title + (spared ? " - " + protector + " saved them."
+            : wornLand ? "! Their worn land no longer feeds them." : "!") + Moved(moved));
         _journal?.Add(disaster.wonder ? "wonder" : "disaster", disaster.title, text + MovedSentence(moved),
             spared ? protector : null);
         Sfx.Play(disaster.wonder || spared ? Sfx.Kind.Chime : Sfx.Kind.Rumble);
@@ -499,6 +577,71 @@ public partial class Civilisation
             }
             MakeWish(plea, year);
         }
+    }
+
+    /// <summary>Their research under way takes longer. False if there was none.</summary>
+    private bool DelayResearch(int years)
+    {
+        bool slowed = false;
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
+        {
+            if (!tech.useable || tech.learned)
+                continue;
+            tech.time += years;
+            slowed = true;
+        }
+        if (slowed)
+            UpdateResearchPanel();
+        return slowed;
+    }
+
+    // ---------------------------------------------------------------- The land they live on (Territory, Habitat.cs)
+
+    public void WriteFounding()
+    {
+        _journal?.WriteFounding();
+    }
+
+    /// <summary>Their land is getting hard to live on.</summary>
+    public void LandTires(float livable, bool wearing)
+    {
+        string text = wearing
+            ? "What they learned to do wears it out. Ecology would let it heal, and so would kinder ideas, like altruism. Otherwise, one day they will have to leave."
+            : "It was always a hard place to live.";
+        Notify(DisplayName + " : their land is tired (" + Mathf.RoundToInt(livable) + "% livable).");
+        Chronicle("land", "A tired land", "The fields give less every year. " + text);
+    }
+
+    /// <summary>Their city moved to a better land.</summary>
+    public void Moved(string from, string to, float before, float after, int delay)
+    {
+        string moved = Sway(_moveShift);
+        bool slowed = DelayResearch(delay);
+        Notify(DisplayName + " : their land is dead. The whole people moves" +
+               (from == to ? " away" : " from " + from + " to " + to) + "." + Moved(moved));
+        Chronicle("move", "The Great Move",
+            "Nothing grew any more. They packed the pots, the elders and the goats, and left " +
+            (from == to ? "for a place that looked the same, only alive" : "the " + from + " for the " + to) + ". Their land was " +
+            Mathf.RoundToInt(before) + "% livable; the new one is " + Mathf.RoundToInt(after) + "%." +
+            (slowed ? " Their research was set back " + delay + " years." : "") + MovedSentence(moved));
+        Sfx.Play(Sfx.Kind.Rumble);
+        Debug.Log("[Lands] " + DisplayName + " moves from " + from + " to " + to + " (" + before + " to " + after + ").");
+        UpdateValueEvents();
+        CheckCollapse();
+    }
+
+    /// <summary>Their land is dead and there is no better one they can reach.</summary>
+    public void NowhereToGo(int delay)
+    {
+        string moved = Sway(_deadLandShift);
+        bool slowed = DelayResearch(delay);
+        Notify(DisplayName + " : their land is dead, and they have nowhere to go." + Moved(moved));
+        Chronicle("land", "Nowhere to go",
+            "The land no longer feeds them, and they know of no better one they could reach. Ships, wings or ecology would " +
+            "save them." + (slowed ? " Their research was set back " + delay + " years." : "") + MovedSentence(moved));
+        Debug.Log("[Lands] " + DisplayName + " has nowhere to go.");
+        UpdateValueEvents();
+        CheckCollapse();
     }
 
     // ---------------------------------------------------------------- Words from others
@@ -555,7 +698,15 @@ public partial class Civilisation
             return;
         TMP_Text label = OpenButton.GetComponentInChildren<TMP_Text>(true);
         if (label != null)
+        {
+            // On one line, as small as it takes to stay on its plate.
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.fontSizeMax = label.fontSize;
+            label.fontSizeMin = 8f;
+            label.enableAutoSizing = true;
+            label.margin = new Vector4(12f, 0f, 12f, 0f);
             label.text = "Ruins of " + DisplayName;
+        }
         CanvasGroup group = OpenButton.GetComponent<CanvasGroup>();
         if (group == null)
             group = OpenButton.AddComponent<CanvasGroup>();
@@ -659,6 +810,7 @@ public partial class Civilisation
             "They took the last city of the " + DisplayName + " people, who are no more.");
         Debug.Log("[Lands] " + conqueror.DisplayName + " takes the last city of " + DisplayName + ".");
         Sfx.Play(Sfx.Kind.War);
+        conqueror.TakeRelics(this, int.MaxValue);
         CloseCiv("conquered");
     }
 
@@ -760,6 +912,25 @@ public partial class Civilisation
         data.clash += trustCost;
         _trustIndice.value = ComputeNextTrustIndice();
         CheckCollapse();
+    }
+
+    /// <summary>How much they trust the player, from 0 to 100.</summary>
+    public float Trust => _trustIndice.value;
+
+    /// <summary>They trust the player a little less, for a while.</summary>
+    public void LoseTrust(float amount)
+    {
+        data.clash += amount;
+        _trustIndice.value = ComputeNextTrustIndice();
+        CheckCollapse();
+    }
+
+    public void OpenRelations()
+    {
+        RelationsWindow relations = GetComponent<RelationsWindow>();
+        if (relations == null)
+            relations = gameObject.AddComponent<RelationsWindow>();
+        relations.Open(this, (RectTransform)_open.transform);
     }
 
     private void Notify(string text)

@@ -8,7 +8,8 @@ using UnityEngine.UI;
 /// A civilisation's journal: year by year, its founding, the sentences it was told and what they did, the
 /// technologies it researched and why they followed from what it knew, its discoveries with the chronicler's
 /// stories, the words it learned, and why it turned away. The entries are kept in the civilisation's data,
-/// so they are saved with it. In its window, a small box shows the latest entry and opens the journal.
+/// so they are saved with it. In its window, a small box shows the latest entry and opens the journal, or the
+/// people's relations (RelationsWindow).
 /// </summary>
 public class CivilisationJournal : MonoBehaviour
 {
@@ -18,6 +19,7 @@ public class CivilisationJournal : MonoBehaviour
     private GameObject _window;
     private RectTransform _content;
     private TextMeshProUGUI _title;
+    private GameObject _relics;
 
     private List<JsonParser.JournalEntry> Entries
     {
@@ -41,7 +43,7 @@ public class CivilisationJournal : MonoBehaviour
     }
 
     /// <summary>Writes an entry, dated this year.</summary>
-    public void Add(string kind, string title, string text, string tech = null, string word = null)
+    public void Add(string kind, string title, string text, string tech = null, string word = null, string relic = null)
     {
         Entries.Add(new JsonParser.JournalEntry
         {
@@ -50,7 +52,8 @@ public class CivilisationJournal : MonoBehaviour
             title = title,
             text = text,
             tech = tech,
-            word = word
+            word = word,
+            relic = relic
         });
         Refresh();
     }
@@ -75,6 +78,8 @@ public class CivilisationJournal : MonoBehaviour
             _latestText.text = latest == null ? "<i>Nothing written yet.</i>"
                 : "<b>Year " + latest.year + "</b>  " + latest.title;
         }
+        if (_relics != null)
+            _relics.SetActive(_civ.data.relics != null && _civ.data.relics.Count > 0);
         if (_window != null && _window.activeSelf)
             BuildEntries();
     }
@@ -112,6 +117,14 @@ public class CivilisationJournal : MonoBehaviour
                 roots.Add(tech.name);
         return StoryInterpreter.DescribeLand(point) + " They began knowing " + JoinAnd(roots) +
                ", and every other technology grows out of two they already know.";
+    }
+
+    /// <summary>Writes the founding now, while they still live where it happened.</summary>
+    public void WriteFounding()
+    {
+        JsonParser.JournalEntry founding = Entries.Find(x => x.kind == "founding");
+        if (founding != null)
+            Body(founding);
     }
 
     private string Body(JsonParser.JournalEntry entry)
@@ -180,18 +193,22 @@ public class CivilisationJournal : MonoBehaviour
         TextMeshProUGUI heading = AddText(boxRect, "Heading", "<b>Journal</b>", 22f, TextAlignmentOptions.Top);
         Stretch(heading.rectTransform, new Vector2(0f, 0.62f), Vector2.one, new Vector2(30f, 0f), new Vector2(-30f, -22f));
         _latestText = AddText(boxRect, "Latest", "", 14f, TextAlignmentOptions.Center);
-        Stretch(_latestText.rectTransform, new Vector2(0f, 0.3f), new Vector2(1f, 0.62f), new Vector2(32f, 0f),
+        Stretch(_latestText.rectTransform, new Vector2(0f, 0.36f), new Vector2(1f, 0.64f), new Vector2(32f, 0f),
             new Vector2(-32f, 0f));
 
-        GameObject read = new GameObject("Read", typeof(RectTransform), typeof(Image), typeof(Button));
-        RectTransform readRect = (RectTransform)read.transform;
-        readRect.SetParent(boxRect, false);
-        readRect.anchorMin = readRect.anchorMax = new Vector2(0.5f, 0f);
-        readRect.sizeDelta = new Vector2(150f, 32f);
-        readRect.anchoredPosition = new Vector2(0f, 36f);
-        read.GetComponent<Button>().onClick.AddListener(Open);
-        TextMeshProUGUI readLabel = AddText(readRect, "Label", "Read the journal", 15f, TextAlignmentOptions.Center);
-        Stretch(readLabel.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        // Side by side, sharing the box's width.
+        Button read = UiKit.MakeButton(boxRect, "Read", 15f, Open);
+        Stretch((RectTransform)read.transform, new Vector2(0f, 0f), new Vector2(0.5f, 0f), new Vector2(30f, 20f),
+            new Vector2(-4f, 52f));
+        Button relations = UiKit.MakeButton(boxRect, "Relations", 15f, _civ.OpenRelations);
+        Stretch((RectTransform)relations.transform, new Vector2(0.5f, 0f), new Vector2(1f, 0f), new Vector2(4f, 20f),
+            new Vector2(-30f, 52f));
+        // Above them, once they found something in old ruins.
+        Button relics = UiKit.MakeButton(boxRect, "Relics", 15f, _civ.OpenRelics);
+        Stretch((RectTransform)relics.transform, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(30f, 58f),
+            new Vector2(-30f, 87f));
+        _relics = relics.gameObject;
+        _relics.SetActive(false);
     }
 
     private void BuildWindow()
@@ -262,6 +279,12 @@ public class CivilisationJournal : MonoBehaviour
     {
         for (int i = _content.childCount - 1; i >= 0; i--)
             Destroy(_content.GetChild(i).gameObject);
+        string home = Territory.Instance != null ? Territory.Instance.DescribeHome(_civ) : "";
+        if (home.Length > 0)
+        {
+            AddText(_content, "Home", "<i>" + home + "</i>", 15f, TextAlignmentOptions.TopLeft);
+            BuildRule();
+        }
         for (int i = Entries.Count - 1; i >= 0; i--)
         {
             BuildEntry(Entries[i]);
@@ -284,7 +307,8 @@ public class CivilisationJournal : MonoBehaviour
         layout.childForceExpandWidth = false;
         layout.childForceExpandHeight = false;
 
-        Sprite picture = Picture(entry);
+        bool relic = !string.IsNullOrEmpty(entry.relic);
+        Sprite picture = relic ? ArtNouveauPainter.BlankPicture : Picture(entry);
         if (picture != null)
         {
             // Named for the theme to leave alone: it gets its own gilded frame here.
@@ -296,6 +320,8 @@ public class CivilisationJournal : MonoBehaviour
             image.sprite = picture;
             image.preserveAspect = true;
             image.raycastTarget = false;
+            if (relic)
+                RelicPictures.Show(image, _civ.name, entry.relic);
             LayoutElement size = pictureObject.GetComponent<LayoutElement>();
             size.minWidth = size.preferredWidth = 80f;
             size.minHeight = size.preferredHeight = 80f;

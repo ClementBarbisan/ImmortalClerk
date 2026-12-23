@@ -15,8 +15,8 @@ public static class ResetWindow
         UiKit.OnTop(window.root, 90);
         window.title.text = "Erase all?";
         string question = saved != null
-            ? "The game of year " + saved.year + " and all your achievements will be erased for good, with what they unlocked."
-            : "All your achievements will be erased for good, with what they unlocked.";
+            ? "The game of year " + saved.year + ", all your achievements and the secret sentences you found will be erased for good."
+            : "All your achievements and the secret sentences you found will be erased for good.";
         UiKit.Text(window.content, "Question", question, 20f, TextAlignmentOptions.Center);
         RectTransform row = UiKit.Row(window.content, 24f);
         row.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleCenter;

@@ -90,6 +90,18 @@ public static class GameSummary
         PicturePath = picturePath;
     }
 
+    /// <summary>One people found all the old ruins and everything they hid.</summary>
+    public static void Past(Civilisation winner, System.Collections.Generic.List<string> ruins)
+    {
+        HasSummary = true;
+        Won = true;
+        Title = "The Keepers of the Past";
+        Text = "The " + winner.DisplayName + " people found them all: the " + string.Join(", the ", ruins.GetRange(0, ruins.Count - 1)) +
+               " and the " + ruins[ruins.Count - 1] + ". They know at last who lived here before them. They are wrong about " +
+               "nearly everything, but it is a beautiful story, and your words are in it.";
+        PicturePath = winner.LatestDiscoveryFile();
+    }
+
     /// <summary>Most of the world was at war for too long.</summary>
     public static void Ashes()
     {
@@ -202,6 +214,16 @@ public static class GameSummary
         rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0f);
         rect.sizeDelta = new Vector2(280f, 60f);
         rect.anchoredPosition = new Vector2(0f, 52f);
+
+        // The world on one page; there is none when the scene is opened on its own, in the editor.
+        if (WorldHistory.Ready)
+        {
+            Button history = UiKit.MakeButton(canvas, "World history", 18f, WorldHistory.Open);
+            RectTransform historyRect = (RectTransform)history.transform;
+            historyRect.anchorMin = historyRect.anchorMax = historyRect.pivot = Vector2.zero;
+            historyRect.sizeDelta = new Vector2(170f, 44f);
+            historyRect.anchoredPosition = new Vector2(70f, 60f);
+        }
 
         // Where the start menu has it.
         Button deeds = UiKit.MakeButton(canvas, "Achievements", 18f, Achievements.Open);

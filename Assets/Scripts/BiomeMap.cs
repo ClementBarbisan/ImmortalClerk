@@ -121,6 +121,12 @@ public class BiomeMap : MonoBehaviour
         Paint();
     }
 
+    /// <summary>A copy of the painted map, which outlives it.</summary>
+    public Texture2D CopyPicture()
+    {
+        return Instantiate(_texture);
+    }
+
     private Biome Classify(float elevation, float moisture, float heat)
     {
         if (elevation < seaLevel - 0.08f)
@@ -277,6 +283,20 @@ public class BiomeMap : MonoBehaviour
         return !IsWater(biome) && biome != Biome.Mountains && biome != Biome.SnowPeaks;
     }
 
+    /// <summary>The bottom-right corner holds the speed and achievements buttons, the bottom-left one the log,
+    /// the top-left one the year.</summary>
+    private static bool UnderButtons(Vector2 position)
+    {
+        return (position.x > 0.66f && position.y < 0.17f) ||
+               (position.x < 0.32f && (position.y < 0.3f || position.y > 0.82f));
+    }
+
+    /// <summary>True where a city moving there would be clear of the screen's edges and of the game's buttons.</summary>
+    public static bool CanHoldCity(Vector2 position)
+    {
+        return position.x > 0.1f && position.x < 0.9f && position.y > 0.1f && position.y < 0.9f && !UnderButtons(position);
+    }
+
     public Biome BiomeAt(Vector2 position)
     {
         if (!Ready)
@@ -319,10 +339,7 @@ public class BiomeMap : MonoBehaviour
             {
                 Vector2 candidate = new Vector2(Random.Range(margin, 1f - margin), Random.Range(margin, 1f - margin));
                 Biome biome = BiomeAt(candidate);
-                // The bottom-right corner holds the speed and achievements buttons, the bottom-left one the log,
-                // the top-left one the year.
-                if (!IsHabitable(biome) || (candidate.x > 0.66f && candidate.y < 0.17f) ||
-                    (candidate.x < 0.32f && (candidate.y < 0.3f || candidate.y > 0.82f)))
+                if (!IsHabitable(biome) || UnderButtons(candidate))
                     continue;
                 float nearest = 1f;
                 foreach (Vector2 spot in spots)

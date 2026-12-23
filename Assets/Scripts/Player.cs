@@ -66,6 +66,8 @@ public class Player : MonoBehaviour
             if (!_ended)
                 _civilisations[i].AddTurn();
         CheckEndings();
+        if (!_ended)
+            Goals.Check(_civilisations);
         _turnText.text = "Year " + turn;
     }
 
@@ -89,6 +91,7 @@ public class Player : MonoBehaviour
 
     private void OnDestroy()
     {
+        SaveFile.CallOnLeave("", "");
         // The pictures asked for this game stop with it; the next one asks for the shared ones it misses.
         PendingPictures.Clear();
         TechImageLibrary.StartImagesRequested = false;
@@ -99,6 +102,7 @@ public class Player : MonoBehaviour
         // hit = new RaycastHit2D();
         Instance = this;
         Achievements.EarnedThisGame.Clear();
+        WorldHistory.Clear();
         // A UI game doesn't need more; rendering uncapped heats the GPU that also generates the tech images.
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = 30;
@@ -162,10 +166,10 @@ public class Player : MonoBehaviour
     /// <summary>Writes the game in progress, to continue it later.</summary>
     private void SaveGame()
     {
-        _nextSave = Time.unscaledTime + autosaveSeconds;
         // Nothing to keep before the lands are shared out, or once the game ended.
         if (_ended || _civilisations == null || Territory.Instance == null || !Territory.Instance.Ready)
             return;
+        _nextSave = Time.unscaledTime + autosaveSeconds;
         GameSave.State state = new GameSave.State
         {
             year = turn,
@@ -202,6 +206,8 @@ public class Player : MonoBehaviour
         Seed = GameSave.Loaded != null ? GameSave.Loaded.seed : ChooseSeed();
         FindObjectOfType<CivilisationSpawner>().SpawnCivilisations(Seed);
         _civilisations = FindObjectsOfType<Civilisation>();
+        // A refreshed or closed page doesn't quit the game: it is saved there and then.
+        SaveFile.CallOnLeave(gameObject.name, nameof(SaveGame));
         BuildSpeedBox();
     }
 
@@ -241,7 +247,12 @@ public class Player : MonoBehaviour
         Button menu = UiKit.MakeButton(box, "Menu", 13f, BackToMenu);
         RectTransform menuRect = (RectTransform)menu.transform;
         menuRect.anchorMin = menuRect.anchorMax = menuRect.pivot = Vector2.zero;
-        menuRect.sizeDelta = new Vector2(112f, 24f);
+        menuRect.sizeDelta = new Vector2(54f, 24f);
+        Button task = UiKit.MakeButton(box, "Task", 13f, () => Goals.Open(_civilisations));
+        RectTransform taskRect = (RectTransform)task.transform;
+        taskRect.anchorMin = taskRect.anchorMax = taskRect.pivot = Vector2.zero;
+        taskRect.sizeDelta = new Vector2(54f, 24f);
+        taskRect.anchoredPosition = new Vector2(58f, 0f);
         TextMeshProUGUI seed = UiKit.Text(box, "Seed", "World " + Seed, 12f, TextAlignmentOptions.Center);
         seed.color = Color.white;
         UiKit.Stretch(seed.rectTransform, new Vector2(0.4f, 0f), new Vector2(1f, 0.46f), Vector2.zero, Vector2.zero);
@@ -298,10 +309,14 @@ public class Player : MonoBehaviour
     [Tooltip("Years every living people may refuse to listen (trust under 10) before the game is lost.")]
     public int unheardYears = 15;
     [Tooltip("Years all the living peoples (two at least) must stay allied with each other to win the Great Peace.")]
-    public int peaceYears = 50;
+    public int peaceYears = 80;
     [Tooltip("Years of world war (more than half of the living peoples at war) before the game is lost in ashes. " +
              "Each other year takes back two, and a people conquered starts the count again.")]
     public int ashesYears = 100;
+    [Tooltip("To win with the old ruins, one people must find them all; also dig up every artefact in them, and know " +
+             "history, when these are ticked.")]
+    public bool ruinsNeedArtefacts = true;
+    public bool ruinsNeedHistory = true;
     [Tooltip("Technologies the Library doesn't need: the stars are an ending of their own.")]
     public string[] notInLibrary = { "aerospatial" };
     private int _inLibrary = -1;
@@ -333,6 +348,7 @@ public class Player : MonoBehaviour
             return;
         _ended = true;
         Debug.Log("[Endings] Year " + turn + ": " + GameSummary.Title + ".");
+        WorldHistory.Capture(turn, Seed, _civilisations);
         PlayerPrefs.DeleteAll();
         GameSave.Delete();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + (won ? 1 : 2));
@@ -373,7 +389,7 @@ public class Player : MonoBehaviour
             return;
         }
 
-        if (CheckLibrary() || CheckPeace() || CheckAshes())
+        if (CheckLibrary() || CheckRuins() || CheckPeace() || CheckAshes())
             return;
 
         if (!Array.TrueForAll(_civilisations, x => x.done || x.RefusesToListen))
@@ -434,6 +450,27 @@ public class Player : MonoBehaviour
             else if (known * 4 / total > before * 4 / total)
                 Notifications.Instance.AddText("The Library: the peoples together know " + known + " of " + total +
                                                " technologies.");
+        }
+        return false;
+    }
+
+    /// <summary>Won once one people found all the old ruins (two at least), and what they hide.</summary>
+    private bool CheckRuins()
+    {
+        if (Territory.Instance == null || !Territory.Instance.Ready)
+            return false;
+        // Those of peoples that fell during the game don't count.
+        List<Ruins.Site> sites = Territory.Instance.Sites.FindAll(s => string.IsNullOrEmpty(s.fallen));
+        if (sites.Count < 2)
+            return false;
+        foreach (Civilisation civ in _civilisations)
+        {
+            if (civ.done || (ruinsNeedHistory && !civ.Knows("history")) || !sites.TrueForAll(s => s.readings.Exists(r =>
+                    r.people == civ.name && (!ruinsNeedArtefacts || r.found >= s.artefacts.Count))))
+                continue;
+            GameSummary.Past(civ, sites.ConvertAll(s => s.name));
+            EndGame(true);
+            return true;
         }
         return false;
     }

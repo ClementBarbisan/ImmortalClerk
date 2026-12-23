@@ -3251,6 +3251,15 @@ MonoBehaviour:
     unheardSince: 0
     peaceSince: 0
     ashesYears: 0
+    secrets: []
+    nextEnvoyYear: 0
+    goal: 
+    goalsDone: []
+    city: {x: 0, y: 0}
+    nextMoveYear: 0
+    landWarned: 0
+    relics: []
+    nextExhibitionYear: 0
   _resultPanel: {fileID: 1551630493659497989}
   _religion: {fileID: 1287387965}
   _social: {fileID: 334066412}
@@ -3339,22 +3348,40 @@ MonoBehaviour:
   _neglectPerYear: 0.5
   _maxNeglect: 40
   _neglectForgiven: 0.5
+  _driftPerYear: 0
+  _silentDrift: 0.005
+  _edgeWarning: 12
   _firstDisaster: {x: 35, y: 70}
-  _yearsBetweenDisasters: {x: 45, y: 90}
+  _yearsBetweenDisasters: {x: 40, y: 75}
+  _disasterYearsByLand: {x: 0.6, y: 1.15}
+  _harderOnDeadLand: 0.5
   _yearsPerAllyWord: 25
   _conquestWordChance: 0.35
   _swayLimits: {x: 15, y: 80}
   _warShift: {x: 0, y: -4, z: 0, w: 6}
   _peaceShift: {x: 0, y: 4, z: 0, w: -5}
   _allianceShift: {x: 0, y: 5, z: 2, w: -3}
+  _breakShift: {x: 0, y: -4, z: 0, w: 2}
   _expeditionShift: {x: 0, y: 1, z: 3, w: 0}
   _ruinsShift: {x: 3, y: 0, z: 3, w: 0}
   _landConqueredShift: {x: 0, y: -1, z: 0, w: 1}
   _landConqueredLossShift: {x: 1, y: 0, z: 0, w: 1}
   _landConvertedShift: {x: 1, y: 0, z: 0, w: 0}
   _landConvertedLossShift: {x: -1, y: 1, z: 0, w: 0}
+  _moveShift: {x: 2, y: -3, z: 0, w: 2}
+  _deadLandShift: {x: 3, y: -3, z: 0, w: 2}
   _eventShift: 5
   _glideSpeed: 5
+  _mishearUnder: 60
+  _mishearChance: 0.35
+  _replySeconds: 14
+  _forgottenAfter: 80
+  _yearsBetweenExhibitions: 25
+  _exhibitionTrust: 2
+  _archiveWords: 3
+  _ruinsWords: 2
+  _ruinsLean: 3
+  _artefactLean: 1
 --- !u!1 &2156361468693461841
 GameObject:
   m_ObjectHideFlags: 0

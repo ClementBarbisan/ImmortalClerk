@@ -44,7 +44,7 @@ public static class Concepts
     }
 
     /// <summary>What a concept keeps moving each century, as a share of its lean.</summary>
-    public const float PullPerCentury = 1.5f;
+    public const float PullPerCentury = 0.3f;
     /// <summary>The yearly pull never takes a leaning under or over these.</summary>
     public static readonly Vector2 PullLimits = new Vector2(25f, 65f);
 

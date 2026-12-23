@@ -444,7 +444,7 @@ public class TechImageGenerator
     /// otherwise it's txt2img.
     /// </summary>
     public IEnumerator Generate(string label, string prompt, List<Sprite> parents, string outputPath,
-        Action<Texture2D> onDone, Color tint = default)
+        Action<Texture2D> onDone, Color tint = default, float strength = -1f)
     {
         float giveUpTime = Time.realtimeSinceStartup + serverStartupWaitSeconds;
         ImageRequest body = new ImageRequest
@@ -454,7 +454,7 @@ public class TechImageGenerator
             width = imageSize,
             height = imageSize,
             init_image = parents.Count > 0 ? BlendToBase64(parents, tint) : "",
-            denoising_strength = denoisingStrength
+            denoising_strength = strength >= 0f ? strength : denoisingStrength
         };
 
         Reply reply = new Reply();
