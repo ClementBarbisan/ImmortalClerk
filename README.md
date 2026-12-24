@@ -47,8 +47,69 @@ desktop build:
 The key must be one of the `"keys"` in `Server/server_config.json`. The root file is ignored by git: keep real keys there,
 not in `Assets/Resources/generationServer.json`, which is built into the game.
 
-[Docs/GenerationServer.md](Docs/GenerationServer.md) covers the rest: the installer, hosting for other players, the
-browser version, security, and the API.
+### Install the server on another computer
+
+The installer sets up everything on a Windows 10 or 11 computer: the server, Forge, Ollama, their models, the access keys
+and an HTTPS certificate. It needs an NVIDIA GPU with 6 GB of video memory or more, and about 25 GB of free disk space.
+
+1. Build the installer from the project folder:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File Server\Installer\Build-Installer.ps1
+   ```
+
+   This makes `Server\Installer\Output\ImmortalClerkServer-Installer.zip`.
+2. Unzip it on the server computer, double-click **`Install.bat`** and accept the administrator prompt. The first time,
+   it downloads about 8 GB, and an interrupted download resumes.
+3. Let Forge finish its own installation, which takes 10 to 20 minutes after the server starts. Follow it in
+   `C:\ImmortalClerkServer\Server\logs\server.log`.
+4. Open `C:\ImmortalClerkServer\connection.txt`. It has the address, the certificate fingerprint and one key per player.
+   Send each player only their own key.
+
+For players outside your network, forward TCP port 8790 on your router to the server computer.
+
+Options go after `Install.bat` in a command prompt, for example `Install.bat -Players 4 -PublicHost clerk.example.org`:
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `-Players N` | 1 | How many access keys to make. Only used on the first install. |
+| `-PublicHost name` | none | The address players use from the internet: a domain name or your public IP. |
+| `-Port N` | 8790 | The port players connect to. |
+| `-InstallDir path` | `C:\ImmortalClerkServer` | Where everything goes. |
+| `-AtStartup` | off | Start with Windows, even when nobody is logged on. By default, the server starts when you log on. |
+
+To update, run `Install.bat` from a newer installer: keys, certificate and settings are kept. `Uninstall.bat` removes the
+startup task and the firewall rule, and `Uninstall.bat -DeleteFiles` also deletes the files.
+
+### Start the server silently at logon
+
+This is for a server run from the project folder. The installer already registers its own startup task, which has the same
+name and shows a console window, so use only one of the two on a computer.
+
+Run this from the project folder. It starts the server now and at every logon, without a window, and restarts it if it
+stops:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Server\Register-Autostart.ps1 -StartNow
+```
+
+If Windows refuses, run it again from an administrator PowerShell. Forge takes a minute or two before it can make pictures.
+
+| Task | Command |
+| --- | --- |
+| Register it without starting it now | `powershell -ExecutionPolicy Bypass -File Server\Register-Autostart.ps1` |
+| Start it again | `Start-ScheduledTask -TaskName "ImmortalClerk Generation Server"` |
+| Stop it until the next logon | `Stop-ScheduledTask -TaskName "ImmortalClerk Generation Server"` |
+| Remove it | `powershell -ExecutionPolicy Bypass -File Server\Register-Autostart.ps1 -Remove` |
+| Start silently once, without a task | `forge\system\python\pythonw.exe Server\generation_server.py --silent` |
+
+Stopping or removing the task leaves Forge and Ollama running until you close them or log off. The logs are in
+`Server\logs`: `server.log`, `forge.log` and `ollama.log`.
+
+### More about the server
+
+[Docs/GenerationServer.md](Docs/GenerationServer.md) covers the rest: all the installer options, adding and removing
+players, internet access, the browser version, security, and the API.
 
 ## Project layout
 

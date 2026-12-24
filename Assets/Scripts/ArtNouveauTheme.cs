@@ -528,7 +528,8 @@ public class ArtNouveauTheme : MonoBehaviour
         Button button = text.GetComponentInParent<Button>();
         bool pictureCard = button != null && button.transform.Find("Art Nouveau frame") != null;
         bool onButton = (button != null && !pictureCard) || OnSprite(text, ArtNouveauPainter.Button);
-        bool onPanel = !onButton && OnSprite(text, ArtNouveauPainter.Panel);
+        // The small ivory paper of a civilisation's answer needs ink too.
+        bool onPanel = !onButton && (OnSprite(text, ArtNouveauPainter.Panel) || OnSprite(text, ArtNouveauPainter.PaperToast));
         TMP_FontAsset font = onButton || text.fontSize >= 30f ? _displayFont : _bodyFont;
         if (font != null)
         {
