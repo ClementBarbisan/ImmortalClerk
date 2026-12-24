@@ -47,7 +47,7 @@ public class EnvoyWindow : MonoBehaviour
         LayoutElement size = send.gameObject.AddComponent<LayoutElement>();
         size.minWidth = size.preferredWidth = 120f;
         size.minHeight = size.preferredHeight = 42f;
-        send.interactable = ready;
+        UiKit.Allow(send, ready);
 
         string[] headings = { "Who", "Does", "What" };
         for (int kind = 0; kind < 3; kind++)

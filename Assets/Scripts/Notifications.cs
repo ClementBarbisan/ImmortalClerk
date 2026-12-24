@@ -8,7 +8,8 @@ using UnityEngine.UI;
 
 /// <summary>
 /// The log of what happens (new technologies, research, words): each message in its own box, sized to its
-/// text, the boxes stacked one above another (newest at the bottom), shown while they're visible.
+/// text, the boxes stacked one above another (newest at the bottom), shown until their time is up or their X is
+/// clicked.
 /// </summary>
 public class Notifications : MonoBehaviour
 {
@@ -59,7 +60,7 @@ public class Notifications : MonoBehaviour
         textRect.anchorMin = Vector2.zero;
         textRect.anchorMax = Vector2.one;
         textRect.offsetMin = padding;
-        textRect.offsetMax = -padding;
+        textRect.offsetMax = -padding - new Vector2(CloseRoom, 0f);
         // A thin dark outline keeps white readable over the map and the windows; dark text needs none.
         text.outlineColor = new Color32(20, 52, 50, 255);
         text.outlineWidth = darkText ? 0f : 0.2f;
@@ -75,9 +76,48 @@ public class Notifications : MonoBehaviour
                 background.color = Color.white;
             }
         }
+        AddCloseButton(go);
         _texts.Add(go);
         _until[go] = Time.time + secondsPerMessage;
         Fit(go);
+    }
+
+    /// <summary>The frame a message was last closed by its X (that click isn't meant for the windows).</summary>
+    public static int ClosedFrame { get; private set; } = -10;
+
+    /// <summary>Width kept on the right of a message for its X.</summary>
+    private const float CloseRoom = 18f;
+
+    /// <summary>A small X in the top-right corner of a message, which removes it.</summary>
+    private void AddCloseButton(GameObject box)
+    {
+        // Invisible, only there to catch the click; a little larger than the X, for fingers.
+        GameObject close = new GameObject("Art Nouveau close", typeof(RectTransform), typeof(Image), typeof(Button));
+        RectTransform rect = (RectTransform)close.transform;
+        rect.SetParent(box.transform, false);
+        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one;
+        rect.sizeDelta = new Vector2(36f, 36f);
+        rect.anchoredPosition = Vector2.zero;
+        close.GetComponent<Image>().color = Color.clear;
+
+        TextMeshProUGUI cross = UiKit.Text(rect, "X", "X", 16f, TextAlignmentOptions.Center);
+        UiKit.Stretch(cross.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        cross.color = textColor;
+        Button button = close.GetComponent<Button>();
+        // Pale until pointed at.
+        ColorBlock colors = button.colors;
+        colors.normalColor = colors.selectedColor = new Color(1f, 1f, 1f, 0.6f);
+        colors.highlightedColor = colors.pressedColor = Color.white;
+        button.colors = colors;
+        button.targetGraphic = cross;
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        button.onClick.AddListener(() =>
+        {
+            ClosedFrame = Time.frameCount;
+            int index = _texts.IndexOf(box);
+            if (index >= 0)
+                Remove(index);
+        });
     }
 
     private void Awake()
@@ -176,10 +216,10 @@ public class Notifications : MonoBehaviour
         RectTransform rect = (RectTransform)box.transform;
         if (text == null)
             return rect.rect.height;
-        float maxWidth = Mathf.Max(40f, _rectTr.rect.width - 2f * padding.x);
+        float maxWidth = Mathf.Max(40f, _rectTr.rect.width - 2f * padding.x - CloseRoom);
         float width = Mathf.Min(text.GetPreferredValues(text.text).x, maxWidth);
         float height = text.GetPreferredValues(text.text, width, 0f).y;
-        Vector2 size = new Vector2(Mathf.Ceil(width) + 2f * padding.x, Mathf.Ceil(height) + 2f * padding.y);
+        Vector2 size = new Vector2(Mathf.Ceil(width) + 2f * padding.x + CloseRoom, Mathf.Ceil(height) + 2f * padding.y);
         if (rect.sizeDelta != size)
             rect.sizeDelta = size;
         return size.y;

@@ -164,6 +164,16 @@ public static class UiKit
         return button;
     }
 
+    /// <summary>Allows or forbids a button, at once for one just made: it would first show allowed, then fade.</summary>
+    public static void Allow(Button button, bool allowed)
+    {
+        if (button.interactable == allowed)
+            return;
+        button.interactable = allowed;
+        button.enabled = false;
+        button.enabled = true;
+    }
+
     /// <summary>A button with a logo instead of a label; returns the logo's image, to tint it.</summary>
     public static Image MakeIconButton(Transform parent, string name, Sprite icon, UnityEngine.Events.UnityAction onClick)
     {

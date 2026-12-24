@@ -37,7 +37,8 @@ public class CloseOnClickOutside : MonoBehaviour
             return;
         if (!PressedThisFrame(out Vector2 position))
             return;
-        if (IsInside(position))
+        // A quick click on a message's X has already removed it: it would seem to be on what was behind.
+        if (Notifications.ClosedFrame == Time.frameCount || IsInside(position))
             return;
         if (Player.Instance != null && Player.Instance.debug)
             Debug.Log("[CloseOnClickOutside] " + name + " closed by a click at " + position + " on " +
@@ -58,6 +59,9 @@ public class CloseOnClickOutside : MonoBehaviour
         {
             Hits.Clear();
             eventSystem.RaycastAll(new PointerEventData(eventSystem) { position = position }, Hits);
+            // Closing a message of the log leaves the window open.
+            if (Hits.Count > 0 && Hits[0].gameObject.GetComponentInParent<Notifications>() != null)
+                return true;
             foreach (RaycastResult hit in Hits)
             {
                 if (hit.gameObject != null && hit.gameObject.transform.IsChildOf(transform))

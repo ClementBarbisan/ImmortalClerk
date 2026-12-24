@@ -12,7 +12,12 @@ public class RelationsWindow : MonoBehaviour
 {
     private Civilisation _civ;
     private UiKit.Window _window;
-    private string _shown;
+    /// <summary>The rows and buttons shown, and everything they say.</summary>
+    private string _shape, _shown;
+    /// <summary>What can change without rebuilding the rows: their texts, and which buttons are allowed.</summary>
+    private readonly List<TMPro.TextMeshProUGUI> _texts = new List<TMPro.TextMeshProUGUI>();
+    private readonly List<Button> _actions = new List<Button>(), _envoys = new List<Button>();
+    private TMPro.TextMeshProUGUI _envoyText;
 
     public void Open(Civilisation civ, RectTransform parent)
     {
@@ -24,7 +29,7 @@ public class RelationsWindow : MonoBehaviour
         // Over the log's messages, under the chapter cards.
         UiKit.OnTop(_window.root, 40);
         _window.title.text = "Relations of " + civ.DisplayName;
-        _shown = null;
+        _shape = _shown = null;
         Refresh();
     }
 
@@ -44,30 +49,56 @@ public class RelationsWindow : MonoBehaviour
         public UnityEngine.Events.UnityAction act;
     }
 
-    /// <summary>Rebuilds the rows, only when something they say changed (a button must survive a click).</summary>
+    /// <summary>
+    /// Brings the rows up to date. A text that changes (the years go on) is written in place; the rows are only
+    /// rebuilt when there are others, or other buttons: they would flash, and a button must survive a click.
+    /// </summary>
     private void Refresh()
     {
         List<Row> rows = Rows();
-        StringBuilder says = new StringBuilder(Diplomacy.Instance != null ? Diplomacy.Instance.WhyNoEnvoy(_civ) : "");
+        Diplomacy diplomacy = Diplomacy.Instance;
+        string noEnvoy = diplomacy != null ? diplomacy.WhyNoEnvoy(_civ) : null;
+        StringBuilder says = new StringBuilder(noEnvoy), shape = new StringBuilder();
         foreach (Row row in rows)
+        {
+            shape.Append(row.title).Append('|').Append(string.IsNullOrEmpty(row.text)).Append('|').Append(row.action).Append('\n');
             says.Append(row.title).Append('|').Append(row.text).Append('|').Append(row.action).Append(row.allowed).Append('\n');
+        }
         if (says.ToString() == _shown)
             return;
         _shown = says.ToString();
+        string envoyText = "<i>" + (noEnvoy ?? "An envoy can carry three words of your choice to any civilisation.") + "</i>";
+        if (shape.ToString() == _shape)
+        {
+            if (_envoyText != null)
+                _envoyText.text = envoyText;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (_texts[i] != null)
+                    _texts[i].text = rows[i].text;
+                if (_actions[i] != null)
+                    UiKit.Allow(_actions[i], rows[i].allowed);
+                if (_envoys[i] != null)
+                    UiKit.Allow(_envoys[i], noEnvoy == null);
+            }
+            return;
+        }
+        _shape = shape.ToString();
+        _texts.Clear();
+        _actions.Clear();
+        _envoys.Clear();
+        _envoyText = null;
 
         Vector2 scrolled = _window.content.anchoredPosition;
         UiKit.Clear(_window.content);
-        Diplomacy diplomacy = Diplomacy.Instance;
         if (diplomacy != null)
             UiKit.Text(_window.content, "Intro",
                 "<i>If they trust you at " + Mathf.RoundToInt(diplomacy.trustToAsk) + " or more, they will ask for peace or " +
                 "leave an alliance on your advice. Peace costs " + Mathf.RoundToInt(diplomacy.peaceCost) +
                 " trust and brings a truce of " + diplomacy.truceYears + " years; leaving an alliance costs " +
                 Mathf.RoundToInt(diplomacy.breakCost) + " trust.</i>", 15f);
-        string noEnvoy = diplomacy != null ? diplomacy.WhyNoEnvoy(_civ) : null;
         if (diplomacy != null)
-            UiKit.Text(_window.content, "Envoys", "<i>" + (noEnvoy ??
-                "An envoy can carry three words of your choice to any people.") + "</i>", 15f);
+            _envoyText = UiKit.Text(_window.content, "Envoys", envoyText, 15f);
         foreach (Row row in rows)
         {
             UiKit.Rule(_window.content);
@@ -75,28 +106,24 @@ public class RelationsWindow : MonoBehaviour
             line.GetComponent<HorizontalLayoutGroup>().childAlignment = TextAnchor.MiddleLeft;
             RectTransform column = UiKit.Column(line);
             UiKit.Text(column, "Title", "<b>" + row.title + "</b>", 19f);
-            if (!string.IsNullOrEmpty(row.text))
-                UiKit.Text(column, "Text", row.text, 15f);
+            _texts.Add(string.IsNullOrEmpty(row.text) ? null : UiKit.Text(column, "Text", row.text, 15f));
             RectTransform buttons = UiKit.Column(line, 6f);
             buttons.GetComponent<LayoutElement>().flexibleWidth = 0f;
-            if (row.action != null)
-                AddButton(buttons, row.action, row.act, row.allowed);
-            if (row.envoyTo != null)
-            {
-                Civilisation to = row.envoyTo;
-                AddButton(buttons, "Send an envoy", () => OpenEnvoy(to), noEnvoy == null);
-            }
+            _actions.Add(row.action == null ? null : AddButton(buttons, row.action, row.act, row.allowed));
+            Civilisation to = row.envoyTo;
+            _envoys.Add(to == null ? null : AddButton(buttons, "Send an envoy", () => OpenEnvoy(to), noEnvoy == null));
         }
         _window.content.anchoredPosition = scrolled;
     }
 
-    private static void AddButton(Transform parent, string label, UnityEngine.Events.UnityAction act, bool allowed)
+    private static Button AddButton(Transform parent, string label, UnityEngine.Events.UnityAction act, bool allowed)
     {
         Button button = UiKit.MakeButton(parent, label, 15f, act);
         LayoutElement size = button.gameObject.AddComponent<LayoutElement>();
         size.minWidth = size.preferredWidth = 150f;
         size.minHeight = size.preferredHeight = 34f;
-        button.interactable = allowed;
+        UiKit.Allow(button, allowed);
+        return button;
     }
 
     private void OpenEnvoy(Civilisation to)
