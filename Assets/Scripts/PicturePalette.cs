@@ -27,10 +27,11 @@ public class PicturePalette
         _count++;
     }
 
-    /// <summary>Moves the picture's colours towards this palette: 0 leaves them alone, 1 takes it fully.</summary>
-    public void Recolour(Texture2D picture, float amount)
+    /// <summary>Moves the picture's colours towards this palette: 0 leaves them alone, 1 takes it fully. Then makes them
+    /// less vivid: 1 leaves them, 0 is grey.</summary>
+    public void Recolour(Texture2D picture, float amount, float vividness = 1f)
     {
-        if (_count == 0 || amount <= 0f)
+        if (_count == 0 || (amount <= 0f && vividness >= 1f))
             return;
         Color[] pixels = picture.GetPixels();
         PicturePalette own = new PicturePalette();
@@ -54,6 +55,11 @@ public class PicturePalette
             pixels[p] = new Color(Mathf.Lerp(c.r, Mathf.Clamp01((float)w[0]), amount),
                 Mathf.Lerp(c.g, Mathf.Clamp01((float)w[1]), amount),
                 Mathf.Lerp(c.b, Mathf.Clamp01((float)w[2]), amount), c.a);
+            if (vividness < 1f)
+            {
+                float grey = pixels[p].grayscale;
+                pixels[p] = Color.Lerp(new Color(grey, grey, grey, c.a), pixels[p], vividness);
+            }
         }
         picture.SetPixels(pixels);
         picture.Apply();

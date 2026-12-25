@@ -21,7 +21,7 @@ New-Item -ItemType Directory -Force -Path $package | Out-Null
 foreach ($file in @("Install.bat", "Install-Server.ps1", "Uninstall.bat", "Uninstall-Server.ps1", "New-PlayerKey.ps1", "README.txt")) {
     Copy-Item (Join-Path $here $file) $package
 }
-foreach ($file in @("generation_server.py", "start_server.bat")) {
+foreach ($file in @("generation_server.py", "halve_model.py", "start_server.bat")) {
     Copy-Item (Join-Path $server $file) $package
 }
 Copy-Item (Join-Path $project "Docs\GenerationServer.md") $package

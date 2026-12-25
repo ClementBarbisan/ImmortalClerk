@@ -8,7 +8,7 @@
   "forge": {
     "folder": "../forge",
     "url": "http://127.0.0.1:7860",
-    "checkpoint": "sd_turbo.safetensors",
+    "checkpoint": "sd_turbo_fp16.safetensors",
     "modules": [],
     "steps": 4,
     "sampler": "Euler a",

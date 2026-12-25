@@ -3319,7 +3319,7 @@ MonoBehaviour:
     socialColour: {r: 0.45, g: 0.72, b: 0.35, a: 1}
     scienceColour: {r: 0.25, g: 0.52, b: 0.85, a: 1}
     conquestColour: {r: 0.75, g: 0.13, b: 0.12, a: 1}
-    leaningTint: {x: 0.1, y: 0.6}
+    leaningTint: {x: 0.1, y: 0.3}
     sharedImageTag: sd_turbo.safetensors
     imageSize: 512
     blendSize: 256

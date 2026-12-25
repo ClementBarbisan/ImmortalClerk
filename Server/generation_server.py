@@ -20,7 +20,8 @@ Safe to put on the internet:
 - Forge and Ollama stay reachable only from this computer;
 - web pages may only call it from this computer, or from the addresses in "web_origins" (the browser version).
 
-Only the Python standard library is used: Forge's bundled Python runs it (see start_server.bat).
+Only the Python standard library is needed: Forge's bundled Python runs it (see start_server.bat). Pictures are
+shrunk with Pillow, which comes with Forge; without it they are sent as painted.
 
 Silent mode (--silent, or when run by pythonw.exe): no window at all. The server writes to logs/server.log and
 starts Forge and Ollama without windows, their output in logs/forge.log and logs/ollama.log. A second copy
@@ -32,6 +33,7 @@ import binascii
 import collections
 import hashlib
 import hmac
+import io
 import json
 import os
 import socket
@@ -44,6 +46,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import halve_model
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLAGS = {a for a in sys.argv[1:] if a.startswith("--")}
@@ -81,7 +85,8 @@ DEFAULT_CONFIG = {
     "forge": {
         "folder": "../forge",
         "url": "http://127.0.0.1:7860",
-        "checkpoint": "sd_turbo.safetensors",
+        # The half-size copy of sd_turbo.safetensors, made from it the first time (halve_model.py).
+        "checkpoint": "sd_turbo_fp16.safetensors",
         "modules": [],
         "steps": 4,
         "sampler": "Euler a",
@@ -89,6 +94,9 @@ DEFAULT_CONFIG = {
         "cfg_scale": 1.0,
         "gpu_reserve_mb": 1024,
         "max_size": 1024,
+        # Pictures are painted at the size the game asks for (SD-Turbo needs 512 to paint well), then shrunk to this
+        # before they are sent: lighter on the network and in the game's memory. 0: sent as painted.
+        "send_size": 256,
         "jpeg_quality": 85,
     },
     "ollama": {
@@ -310,6 +318,7 @@ class Forge:
         self.url = self.config["url"].rstrip("/")
         self.port = int(self.url.rsplit(":", 1)[1].split("/")[0])
         self.model_selected = False
+        self.warned = False
         self.process = None
 
     def start(self):
@@ -345,8 +354,44 @@ class Forge:
                 raise BackendError(503, "Forge isn't answering at " + self.url + ".")
             time.sleep(3)
 
+    def make_half_model(self):
+        """Makes the half-size checkpoint from the full one next to it, if only that one is there."""
+        folder = os.path.join(self.config["folder"], "webui", "models", "Stable-diffusion")
+        wanted = os.path.join(folder, self.config["checkpoint"])
+        full = wanted.replace("_fp16.safetensors", ".safetensors")
+        if full == wanted or os.path.exists(wanted) or not os.path.exists(full):
+            return
+        log("Making the half-size model " + self.config["checkpoint"] + " (once, up to a few minutes).")
+        try:
+            halve_model.halve(full, wanted)
+        except (OSError, ValueError) as e:
+            raise BackendError(500, "Couldn't make %s: %s" % (self.config["checkpoint"], e))
+
+    def shrink(self, image):
+        """The picture (base64), no larger than send_size."""
+        limit = int(self.config["send_size"])
+        if limit <= 0:
+            return image
+        try:
+            # Imported here: Forge installs it during its first start, after this server's.
+            from PIL import Image
+        except ImportError:
+            if not self.warned:
+                self.warned = True
+                log("No Pillow in this Python: pictures are sent as painted, not shrunk.")
+            return image
+        with Image.open(io.BytesIO(base64.b64decode(image))) as picture:
+            if max(picture.size) <= limit:
+                return image
+            small = picture.convert("RGB")
+            small.thumbnail((limit, limit), Image.LANCZOS)
+        out = io.BytesIO()
+        small.save(out, "JPEG", quality=int(self.config["jpeg_quality"]))
+        return base64.b64encode(out.getvalue()).decode("ascii")
+
     def select_model(self):
         """Points Forge at the checkpoint and its extra modules; Forge wants the modules' full paths."""
+        self.make_half_model()
         paths = []
         if self.config["modules"]:
             modules = http_json(self.url + "/sdapi/v1/sd-modules")
@@ -364,7 +409,8 @@ class Forge:
             # Several times lighter than PNG for the same picture: over the internet, sending it takes far
             # longer than making it.
             "samples_format": "jpg",
-            "jpeg_quality": int(self.config["jpeg_quality"]),
+            # Compressed again after shrinking: a finer one here.
+            "jpeg_quality": 95 if int(self.config["send_size"]) > 0 else int(self.config["jpeg_quality"]),
         })
         self.model_selected = True
         log("Forge uses " + self.config["checkpoint"])
@@ -410,7 +456,7 @@ class Forge:
         seconds = time.time() - started
         waited = started - job.queued
         log("image  %-10s %-40.40s %5.1f s (waited %.1f s)" % (job.client[:10], p.get("label", ""), seconds, waited))
-        return {"image": images[0], "seconds": round(seconds, 2), "waited": round(waited, 2)}
+        return {"image": self.shrink(images[0]), "seconds": round(seconds, 2), "waited": round(waited, 2)}
 
 
 # ------------------------------------------------------------------ Ollama (stories)

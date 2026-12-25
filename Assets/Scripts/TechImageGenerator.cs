@@ -34,21 +34,34 @@ public class TechImageGenerator
     [Tooltip("The style of the technologies' and words' pictures: one clear subject each (Resources/techScenes.json " +
              "and wordScenes.json).")]
     [TextArea] public string techStyleDescription =
-        "a simple stylised hand-painted picture, one clear subject drawn large with simplified shapes and few details, " +
-        "uncluttered background, bold colours and visible brush strokes, no text or letters";
-    [Tooltip("How many of a civilisation's style traits touch a technology's picture: more of them crowd it.")]
-    [Range(0, 12)] public int techStyleTraits = 3;
+        "a sober hand-painted picture of one single subject, drawn large with simple shapes and very few details, " +
+        "alone on a plain empty background, muted earthy colours, calm soft light, no text or letters";
+    [Tooltip("The same for a picture that comes from a sentence: its background is the sentence's object's.")]
+    [TextArea] public string sentenceStyleDescription =
+        "a sober hand-painted picture of one main subject, drawn large with simple shapes and few details, " +
+        "calm soft light, no text or letters";
+    [Tooltip("How many of a civilisation's style traits touch a picture that doesn't come from a sentence: " +
+             "more of them crowd it.")]
+    [Range(0, 12)] public int techStyleTraits = 2;
     [Tooltip("How far a technology's picture may move away from its sentence's images: they give it their colours, " +
              "without hiding its subject.")]
-    [Range(0f, 1f)] public float techDenoisingStrength = 0.7f;
+    [Range(0f, 1f)] public float techDenoisingStrength = 0.85f;
     [Tooltip("How much a technology's or word's picture takes the colours of the pictures of the sentence that led to " +
              "it (0 = its own, 1 = theirs).")]
-    [Range(0f, 1f)] public float sentenceColours = 0.7f;
+    [Range(0f, 1f)] public float sentenceColours = 0.6f;
+    [Tooltip("How vivid a technology's or word's picture is (1 = as painted, 0 = grey).")]
+    [Range(0f, 1f)] public float vividness = 0.8f;
+    [Tooltip("How much the sentence's images fade into one plain colour before a technology or word is painted over " +
+             "them: it leaves the background empty around the subject (0 = not at all, 1 = only their colour is left).")]
+    [Range(0f, 1f)] public float plainBackground = 0.2f;
+    [Tooltip("Puts the thing the sentence was about far behind the subject. Off: the sentence only gives how many there are " +
+             "(its subject), its style and its colours.")]
+    public bool sentenceBehind = false;
     [Tooltip("What the strongest leaning adds around a technology's subject. Keep it small.")]
-    public string religionTouch = "golden light and a halo";
-    public string socialTouch = "garlands and warm green light";
-    public string scienceTouch = "cool blue light and a few fine lines";
-    public string conquestTouch = "a crimson banner";
+    public string religionTouch = "soft golden light";
+    public string socialTouch = "soft green light";
+    public string scienceTouch = "soft blue light";
+    public string conquestTouch = "soft red light";
     [Tooltip("How many words of a civilisation's latest sentences shape its own style (their traits in " +
              "Resources/wordScenes.json), newest first.")]
     [Range(1, 12)] public int styleWordCount = 6;
@@ -72,7 +85,7 @@ public class TechImageGenerator
     public Color conquestColour = new Color(0.75f, 0.13f, 0.12f);
     [Tooltip("How much the strongest leaning colours the picture: when it is weak (30 or less), and when it is " +
              "very strong (80 or more). 0 leaves the colours alone.")]
-    public Vector2 leaningTint = new Vector2(0.1f, 0.6f);
+    public Vector2 leaningTint = new Vector2(0.1f, 0.3f);
 
     [Header("Generation")]
     [Tooltip("Part of the shared images' names: change it (for example to the server's new model) to make new " +
@@ -131,8 +144,8 @@ public class TechImageGenerator
     }
 
     /// <summary>
-    /// Prompt for a new technology: its one subject first, then a hint and the style of the sentence that
-    /// discovered it, and a touch of the civilisation's strongest leaning. Null when Resources/techScenes.json has no subject for it.
+    /// Prompt for a new technology: its one subject first, shown through the sentence that
+    /// discovered it (SentencePrompt), and a touch of the civilisation's strongest leaning. Null when Resources/techScenes.json has no subject for it.
     /// </summary>
     public string BuildTechPrompt(string techName, Vector4 civValues, string painterStyle,
         List<string> sentence = null)
@@ -145,44 +158,63 @@ public class TechImageGenerator
         for (int i = 1; i < 4; i++)
             if (civValues[i] > civValues[first])
                 first = i;
-        return SimplePrompt(subject + SentenceHint(sentence, null), SentenceStyle(sentence) ?? painterStyle, touches[first]);
+        return SentencePrompt(_techScenes[techName], null, sentence, touches[first]) ??
+               SimplePrompt(subject, painterStyle, touches[first]);
     }
 
     /// <summary>
-    /// Prompt for a word: the one thing that shows it (Resources/wordScenes.json), then a hint and the style of the
-    /// sentence it was learned from. Null when it has none.
+    /// Prompt for a word: the one thing that shows it (Resources/wordScenes.json), shown through the
+    /// sentence it was learned from (SentencePrompt). Null when it has none.
     /// </summary>
     public string BuildWordSubjectPrompt(string wordName, string painterStyle = null,
         List<string> sentence = null)
     {
         return WordScenes.TryGetValue(wordName, out string scene) && !string.IsNullOrWhiteSpace(scene)
-            ? SimplePrompt(Subject(scene) + SentenceHint(sentence, wordName), SentenceStyle(sentence) ?? painterStyle, null)
+            ? SentencePrompt(scene, wordName, sentence, null) ?? SimplePrompt(Subject(scene), painterStyle, null)
             : null;
     }
 
     /// <summary>
     /// The small hint of a sentence (subject, verb, object) in a picture: its object, far behind. The rest of the
-    /// sentence only gives its style. Nothing when its object is the word being painted.
+    /// sentence only gives its style. Nothing when its object is the word being painted, or without sentenceBehind.
     /// </summary>
-    private static string SentenceHint(List<string> sentence, string painted)
+    private string SentenceHint(List<string> sentence, string painted)
     {
-        return sentence != null && sentence.Count >= 3 &&
+        return sentenceBehind && sentence != null && sentence.Count >= 3 &&
                !string.Equals(sentence[2], painted, StringComparison.OrdinalIgnoreCase) &&
                WordScenes.TryGetValue(sentence[2], out string scene) && !string.IsNullOrWhiteSpace(scene)
             ? " Far behind it, tiny, " + scene.Trim() + "." : "";
     }
 
-    /// <summary>The style traits of a sentence's words, its object's first; null when they have none.</summary>
-    private static string SentenceStyle(List<string> sentence)
+    /// <summary>
+    /// A picture that comes from a sentence shows all of it: its subject says how many there are (the "amount" of
+    /// Resources/wordScenes.json: one, a few, a heap...), its verb how they are painted, its object what fills the
+    /// background. Null without a whole sentence.
+    /// </summary>
+    private string SentencePrompt(string scene, string painted, List<string> sentence, string around)
     {
-        if (sentence == null)
+        if (sentence == null || sentence.Count < 3)
             return null;
-        List<string> traits = new List<string>();
-        for (int i = sentence.Count - 1; i >= 0; i--)
-            if (WordStyles.TryGetValue(sentence[i], out string trait) && !string.IsNullOrWhiteSpace(trait) &&
-                !traits.Contains(trait.Trim()))
-                traits.Add(trait.Trim());
-        return traits.Count > 0 ? string.Join(", ", traits) : null;
+        string verb = Trait(sentence[1]), background = Trait(sentence[2]);
+        scene = scene.Trim();
+        if (WordAmounts.TryGetValue(sentence[0], out string amount) && amount.Contains("{0}"))
+            scene = amount.Trim().Replace("{0}", scene);
+        else if (Trait(sentence[0]) != null)
+            verb = verb == null ? Trait(sentence[0]) : verb + ", " + Trait(sentence[0]);
+        string prompt = Subject(scene) + SentenceHint(sentence, painted);
+        if (!string.IsNullOrWhiteSpace(around))
+            prompt += " Around it, " + around.Trim() + ".";
+        if (verb != null)
+            prompt += " Painted with " + verb + ".";
+        if (background != null)
+            prompt += " The background is filled with " + background + ".";
+        return prompt + " Style: " + sentenceStyleDescription + ".";
+    }
+
+    /// <summary>A word's style trait, or null.</summary>
+    private static string Trait(string word)
+    {
+        return WordStyles.TryGetValue(word, out string trait) && !string.IsNullOrWhiteSpace(trait) ? trait.Trim() : null;
     }
 
     private string SimplePrompt(string subject, string painterStyle, string around)
@@ -276,13 +308,14 @@ public class TechImageGenerator
         return traits.Count > 0 ? string.Join(", ", traits) : null;
     }
 
-    [Serializable] private class WordScene { public string word; public string scene; public string style; }
+    [Serializable] private class WordScene { public string word; public string scene; public string style; public string amount; }
     [Serializable] private class TechScene { public string tech; public string scene; }
     [Serializable] private class TechSceneList { public TechScene[] scenes; }
     [Serializable] private class WordSceneList { public WordScene[] scenes; }
 
     private static Dictionary<string, string> _wordScenes;
     private static Dictionary<string, string> _wordStyles;
+    private static Dictionary<string, string> _wordAmounts;
 
     /// <summary>Hand-written image scene for each word, from Resources/wordScenes.json.</summary>
     private static Dictionary<string, string> WordScenes
@@ -304,12 +337,23 @@ public class TechImageGenerator
         }
     }
 
+    /// <summary>What a sentence's subject (one, many, none...) does to the thing painted, {0}, from Resources/wordScenes.json.</summary>
+    private static Dictionary<string, string> WordAmounts
+    {
+        get
+        {
+            LoadWordScenes();
+            return _wordAmounts;
+        }
+    }
+
     private static void LoadWordScenes()
     {
         if (_wordScenes != null)
             return;
         _wordScenes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         _wordStyles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        _wordAmounts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         TextAsset file = Resources.Load<TextAsset>("wordScenes");
         if (file == null)
             return;
@@ -322,6 +366,8 @@ public class TechImageGenerator
                 continue;
             _wordScenes[entry.word] = entry.scene;
             _wordStyles[entry.word] = entry.style;
+            if (!string.IsNullOrWhiteSpace(entry.amount))
+                _wordAmounts[entry.word] = entry.amount;
         }
     }
 
@@ -573,7 +619,7 @@ public class TechImageGenerator
             prompt = prompt,
             width = imageSize,
             height = imageSize,
-            init_image = parents.Count > 0 ? BlendToBase64(parents, tint) : "",
+            init_image = parents.Count > 0 ? BlendToBase64(parents, tint, takeColours ? plainBackground : 0f) : "",
             denoising_strength = strength >= 0f ? strength : denoisingStrength
         };
 
@@ -607,7 +653,7 @@ public class TechImageGenerator
         }
         if (palette != null)
         {
-            palette.Recolour(texture, sentenceColours);
+            palette.Recolour(texture, sentenceColours, vividness);
             picture = texture.EncodeToJPG(90);
         }
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath));
@@ -692,8 +738,9 @@ public class TechImageGenerator
 
     // ---------------------------------------------------------------- Images
 
-    /// <summary>Averages the parent images (drawn over white) into one JPEG (light to send), base64 encoded.</summary>
-    private string BlendToBase64(List<Sprite> parents, Color tint)
+    /// <summary>Averages the parent images (drawn over white) into one JPEG (light to send), base64 encoded; plain fades
+    /// it into its average colour.</summary>
+    private string BlendToBase64(List<Sprite> parents, Color tint, float plain)
     {
         Color[] sum = new Color[blendSize * blendSize];
         foreach (Sprite parent in parents)
@@ -710,6 +757,15 @@ public class TechImageGenerator
         for (int i = 0; i < sum.Length; i++)
         {
             sum[i] = Tinted(sum[i] / parents.Count, tint);
+        }
+        if (plain > 0f)
+        {
+            Color average = Color.clear;
+            foreach (Color c in sum)
+                average += c;
+            average /= sum.Length;
+            for (int i = 0; i < sum.Length; i++)
+                sum[i] = Color.Lerp(sum[i], average, plain);
         }
 
         Texture2D blend = new Texture2D(blendSize, blendSize, TextureFormat.RGB24, false);

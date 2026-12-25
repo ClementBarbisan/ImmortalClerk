@@ -81,8 +81,12 @@ Before downloading a model, the installer looks for it on the computer:
 2. where other programs keep it: Ollama's `models` folder, Hugging Face's cache and `Downloads`, for every user;
 3. on every local drive, for up to 3 minutes. Windows' own folders, links and cloud folders are skipped.
 
-A copy is used only if its size and SHA-256 are right, so a damaged or different file is never taken. It is copied, and
-the original isn't touched.
+The image model is stored at half its size, `sd_turbo_fp16.safetensors`, which the installer makes from the published
+`sd_turbo.safetensors`. The pictures are practically the same, with half the disk space and half the memory while
+loading. Either file is recognised.
+
+A copy is used only if its size and SHA-256 are right, so a damaged or different file is never taken. The
+original isn't touched.
 
 The installer then reads the NVIDIA card's memory to decide where the models run:
 
@@ -232,7 +236,8 @@ What it doesn't do:
 
 | File | Role |
 | --- | --- |
-| `Server/generation_server.py` | The server. Python standard library only, run by Forge's bundled Python. |
+| `Server/generation_server.py` | The server, run by Forge's bundled Python. Needs only the standard library, plus Pillow (from Forge) to shrink pictures. |
+| `Server/halve_model.py` | Makes the half-size copy of the image model. The server runs it by itself when only the full model is there. |
 | `Server/server_config.json` | Settings for running the server on the development computer: it listens on 127.0.0.1, with no key. |
 | `Server/start_server.bat` | Starts it by hand, with Forge's Python. |
 | `Server/Installer/` | Installer scripts: `Install.bat`, `Install-Server.ps1`, `New-PlayerKey.ps1`, `Uninstall*`, `Build-Installer.ps1`, `README.txt`. |
@@ -339,6 +344,8 @@ Returns `{"image": "<base64 JPEG>", "seconds": 1.2, "waited": 0.4}`.
 
 - With `init_image`, Forge's img2img is used, with `denoising_strength` between 0 and 1; otherwise txt2img.
 - Sizes are rounded down to a multiple of 8, then clamped between 64 and `forge.max_size`.
+- The picture is painted at that size, then shrunk to `forge.send_size` before it is sent. SD-Turbo needs 512 to
+  paint well: asked for 256 or less, it loses the subject.
 - `label` only appears in the log.
 
 **`POST /v1/chat`**
@@ -389,11 +396,12 @@ file as the first argument: `python generation_server.py other.json`.
 | `request_timeout_seconds` | 1800 | How long a request may wait in the queue and run. |
 | `forge.folder` | `../forge` | Forge's folder, relative to the server's folder. |
 | `forge.url` | `http://127.0.0.1:7860` | Where Forge answers. |
-| `forge.checkpoint` | `sd_turbo.safetensors` | Model file in `webui/models/Stable-diffusion`. |
+| `forge.checkpoint` | `sd_turbo_fp16.safetensors` | Model file in `webui/models/Stable-diffusion`. A missing `..._fp16` file is made from the full one next to it. |
 | `forge.modules` | `[]` | Extra VAE or text-encoder files, for models that need them. |
 | `forge.steps`, `sampler`, `scheduler`, `cfg_scale` | 4, Euler a, SGM Uniform, 1.0 | Generation settings, tuned for SD-Turbo. |
 | `forge.gpu_reserve_mb` | 1024 | GPU memory Forge leaves free. |
-| `forge.max_size` | 1024 | Largest picture side. |
+| `forge.max_size` | 1024 | Largest side a picture is painted at. |
+| `forge.send_size` | 256 | Largest side of the pictures sent to the game. `0` sends them as painted. |
 | `ollama.folder` | `../ollama` | Ollama's folder; its models are in `models/`. |
 | `ollama.port` | 11435 | Ollama's port. Not the usual 11434, so it doesn't clash with a system-wide Ollama. |
 | `ollama.model` | `llama3.2:3b` | Story model. |

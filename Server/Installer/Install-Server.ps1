@@ -61,10 +61,15 @@ $ForgeUrl = "https://github.com/lllyasviel/stable-diffusion-webui-forge/releases
 $SevenZipUrl = "https://www.7-zip.org/a/7zr.exe"
 $OllamaUrl = "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip"
 $ModelUrl = "https://huggingface.co/stabilityai/sd-turbo/resolve/main/sd_turbo.safetensors"
-$ModelFile = "sd_turbo.safetensors"
-# The published file, to recognise a copy already on this computer.
-$ModelSize = 5214561328
-$ModelSha256 = "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549"
+# The published model, and the half-size copy halve_model.py makes of it, which Forge uses: half the disk, half the
+# memory while it loads.
+$FullModelFile = "sd_turbo.safetensors"
+$ModelFile = "sd_turbo_fp16.safetensors"
+# To recognise them on this computer, the lighter first.
+$ModelCopies = @(
+    [pscustomobject]@{ Name = $ModelFile; Size = 2607364064; Sha256 = "6b33199dfab91d92b9b5b9377200ff1b78d5a8106a8873fdfb82a73322b6a251" },
+    [pscustomobject]@{ Name = $FullModelFile; Size = 5214561328; Sha256 = "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549" }
+)
 $StoryModel = "llama3.2:3b"
 
 function Write-Step([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
@@ -148,7 +153,7 @@ function Get-StoryModel([string]$store) {
 # nearest the root first, until both are found or the time is up.
 function Find-Models([bool]$wantImage, [bool]$wantStory, [string[]]$roots, [string[]]$stores, [string[]]$folders, [double]$minutes) {
     $found = [pscustomobject]@{ Image = $null; Story = $null; Complete = $true }
-    $isImage = { param($path) (Get-FileSize $path) -eq $ModelSize -and (Test-Sha256 $path $ModelSha256) }
+    $isImage = { param($path, $copy) (Get-FileSize $path) -eq $copy.Size -and (Test-Sha256 $path $copy.Sha256) }
     if ($wantStory) {
         foreach ($store in $stores) {
             if ($store -and -not $found.Story) { $found.Story = Get-StoryModel $store }
@@ -157,8 +162,10 @@ function Find-Models([bool]$wantImage, [bool]$wantStory, [string[]]$roots, [stri
     if ($wantImage) {
         foreach ($folder in $folders) {
             if ($found.Image -or -not $folder) { continue }
-            foreach ($path in @(Get-Item (Join-Path $folder $ModelFile) -ErrorAction SilentlyContinue)) {
-                if (-not $found.Image -and (& $isImage $path.FullName)) { $found.Image = $path.FullName }
+            foreach ($copy in $ModelCopies) {
+                foreach ($path in @(Get-Item (Join-Path $folder $copy.Name) -ErrorAction SilentlyContinue)) {
+                    if (-not $found.Image -and (& $isImage $path.FullName $copy)) { $found.Image = $path.FullName }
+                }
             }
         }
     }
@@ -177,9 +184,11 @@ function Find-Models([bool]$wantImage, [bool]$wantStory, [string[]]$roots, [stri
         if ($clock.Elapsed.TotalMinutes -ge $minutes) { $found.Complete = $false; break }
         $folder = $queue.Dequeue()
         try {
-            if ($wantImage -and -not $found.Image) {
-                $path = [IO.Path]::Combine($folder, $ModelFile)
-                if ([IO.File]::Exists($path) -and (& $isImage $path)) { $found.Image = $path }
+            if ($wantImage) {
+                foreach ($copy in $ModelCopies) {
+                    $path = [IO.Path]::Combine($folder, $copy.Name)
+                    if (-not $found.Image -and [IO.File]::Exists($path) -and (& $isImage $path $copy)) { $found.Image = $path }
+                }
             }
             foreach ($child in (New-Object IO.DirectoryInfo $folder).EnumerateDirectories()) {
                 # Links could go round in circles; cloud folders would download what they hold.
@@ -349,6 +358,8 @@ if ($wantImage -or $wantStory) {
     $stores = @($env:OLLAMA_MODELS) + @($users | ForEach-Object { "$_\.ollama\models" })
     $folders = @($users | ForEach-Object { "$_\Downloads"; "$_\.cache\huggingface\hub\models--stabilityai--sd-turbo\snapshots\*" })
     if ($env:HF_HOME) { $folders += "$env:HF_HOME\hub\models--stabilityai--sd-turbo\snapshots\*" }
+    # An earlier install has the full model.
+    $folders = @(Join-Path $forgeHome $forgeModels) + $folders
     if ($Source) {
         $stores = @(Join-Path $Source "ollama\models") + $stores
         $folders = @(Join-Path $Source "forge\$forgeModels") + $folders
@@ -357,11 +368,11 @@ if ($wantImage -or $wantStory) {
         ForEach-Object { $_.RootDirectory.FullName })
     $found = Find-Models $wantImage $wantStory $roots $stores $folders $SearchMinutes
     if ($wantImage) {
-        if ($found.Image) { Write-Note "Image model: found, will be copied from $($found.Image)" }
+        if ($found.Image) { Write-Note "Image model: found at $($found.Image)" }
         else { Write-Note "Image model: not found, will be downloaded (5 GB)." }
     }
     if ($wantStory) {
-        if ($found.Story) { Write-Note "Story model: found, will be copied from $($found.Story.Store)" }
+        if ($found.Story) { Write-Note "Story model: found in $($found.Story.Store)" }
         else { Write-Note "Story model: not found, will be downloaded (2 GB)." }
     }
     if (-not $found.Complete) { Write-Note "Stopped looking after $SearchMinutes min (-SearchMinutes gives it longer)." }
@@ -414,13 +425,24 @@ if (Test-Path $userBat) {
 $models = Join-Path $Forge "webui\models\Stable-diffusion"
 New-Item -ItemType Directory -Force -Path $models | Out-Null
 if (-not (Test-Path (Join-Path $models $ModelFile))) {
-    if ($found -and $found.Image) {
-        Write-Note "Copying the image model (5 GB) from $($found.Image)"
+    if ($found -and $found.Image -and (Split-Path -Leaf $found.Image) -eq $ModelFile) {
+        Write-Note "Copying the image model (3 GB)"
         Copy-Whole $found.Image (Join-Path $models $ModelFile)
     }
     else {
-        Write-Note "Image model (5 GB; SD-Turbo, Stability AI non-commercial licence)"
-        Get-File $ModelUrl (Join-Path $models $ModelFile)
+        $downloaded = $null
+        if ($found -and $found.Image) { $full = $found.Image }
+        else {
+            Write-Note "Image model (5 GB; SD-Turbo, Stability AI non-commercial licence)"
+            $full = $downloaded = Join-Path $Downloads $FullModelFile
+            Get-File $ModelUrl $full
+        }
+        Write-Note "Making its half-size copy (up to a few minutes)"
+        $halve = Join-Path $Here "halve_model.py"
+        if (-not (Test-Path $halve)) { $halve = Join-Path $Here "..\halve_model.py" }
+        & (Join-Path $Forge "system\python\python.exe") $halve $full (Join-Path $models $ModelFile)
+        if ($LASTEXITCODE -ne 0) { throw "Couldn't make the half-size copy of $full" }
+        if ($downloaded) { Remove-Item -Force $downloaded }
     }
 }
 Write-Note "Model: $ModelFile"
@@ -486,7 +508,7 @@ Write-Note "Model: $StoryModel"
 # ---------------------------------------------------------------- The server
 
 Write-Step "Generation server"
-foreach ($file in @("generation_server.py", "start_server.bat")) {
+foreach ($file in @("generation_server.py", "halve_model.py", "start_server.bat")) {
     $from = Join-Path $Here $file
     if (-not (Test-Path $from)) { $from = Join-Path $Here "..\$file" }
     Copy-Item -Force $from $ServerDir
