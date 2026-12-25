@@ -21,7 +21,7 @@
     "folder": "../ollama",
     "port": 11435,
     "model": "llama3.2:3b",
-    "run_on_cpu": false,
+    "run_on_cpu": true,
     "keep_alive": "30m"
   },
   "keys": []
