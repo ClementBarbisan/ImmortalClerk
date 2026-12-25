@@ -38,7 +38,8 @@ This page has four parts:
    [Building the installer](#building-the-installer).
 2. Unzip it on the server computer and double-click **`Install.bat`**. Accept the administrator prompt.
 3. Wait. The first time, it downloads Forge, Ollama and their models (about 8 GB). An interrupted download
-   resumes where it stopped.
+   resumes where it stopped. Models already on the computer aren't downloaded again: see
+   [Models and graphics card](#models-and-graphics-card).
 
    Afterwards, the server starts and Forge installs its own Python packages, which takes 10 to 20 minutes.
    Follow it in `C:\ImmortalClerkServer\Server\logs\server.log`.
@@ -56,6 +57,8 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-AtStartup` | off | Start the server with Windows, even when nobody is logged on. By default it starts when you log on. |
 | `-Source folder` | none | Copy `forge` and `ollama` from this folder instead of downloading them. An offline package is found automatically. |
 | `-ForgeFolder` / `-OllamaFolder` | none | Use an existing Forge or Ollama where it is, without copying it. |
+| `-SearchMinutes N` | 3 | How long to look on the drives for models already there. `0` checks only the usual folders. |
+| `-StoriesOn` | Auto | `GPU` or `CPU`: where the story model runs. Auto decides from the card's memory. |
 | `-NoSystemChanges` | off | Skip the firewall rule and the startup task. For a test install without administrator rights. |
 | `-NoStart` | off | Don't start the server at the end. |
 
@@ -69,6 +72,29 @@ What the installer sets up:
 | Players' connection details | `C:\ImmortalClerkServer\connection.txt` |
 | Firewall rule (inbound TCP 8790) | Windows Firewall, "ImmortalClerk Generation Server" |
 | Startup task, restarted if it stops | Task Scheduler, "ImmortalClerk Generation Server" |
+
+### Models and graphics card
+
+Before downloading a model, the installer looks for it on the computer:
+
+1. in the install folder and `-Source`;
+2. where other programs keep it: Ollama's `models` folder, Hugging Face's cache and `Downloads`, for every user;
+3. on every local drive, for up to 3 minutes. Windows' own folders, links and cloud folders are skipped.
+
+A copy is used only if its size and SHA-256 are right, so a damaged or different file is never taken. It is copied, and
+the original isn't touched.
+
+The installer then reads the NVIDIA card's memory to decide where the models run:
+
+| Card's memory | Pictures | Stories |
+| --- | --- | --- |
+| 8 GB or more | GPU | GPU |
+| Less than 8 GB | GPU | Processor (slower) |
+| No NVIDIA card | Not supported: very slow, or fails | Processor |
+
+It also warns when the card has less than 4 GB, or when its driver is too old for Forge. `-StoriesOn GPU` or
+`-StoriesOn CPU` overrides the choice, which is saved as `ollama.run_on_cpu` in `server_config.json` and kept by later
+updates.
 
 ### Making it reachable from the internet
 
@@ -371,7 +397,7 @@ file as the first argument: `python generation_server.py other.json`.
 | `ollama.folder` | `../ollama` | Ollama's folder; its models are in `models/`. |
 | `ollama.port` | 11435 | Ollama's port. Not the usual 11434, so it doesn't clash with a system-wide Ollama. |
 | `ollama.model` | `llama3.2:3b` | Story model. |
-| `ollama.run_on_cpu` | false | Keep the GPU for Forge. |
+| `ollama.run_on_cpu` | false | Run the stories on the processor and keep the GPU for Forge. The installer sets it from the card's memory. |
 | `ollama.keep_alive` | `30m` | How long Ollama keeps the model loaded. |
 | `ollama.max_tokens` | `400` | The longest answer, in tokens (about 3/4 of a word each). A longer one is cut and asked for once more, then given up: the game does without it. `0` for no limit. |
 

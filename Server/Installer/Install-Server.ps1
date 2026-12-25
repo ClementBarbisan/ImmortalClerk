@@ -7,6 +7,8 @@
     - Copies the server (Python, run by Forge's bundled Python: nothing else to install).
     - Gets Forge (images) and Ollama (stories), with their models: from -Source if given (a folder holding
       "forge" and "ollama", such as a full installer package), else downloads them from their official pages.
+      Models already on this computer are found, checked and copied instead of downloaded.
+    - Runs both models on the GPU if it has room for them, else the stories on the processor.
     - Makes the access keys (one per player), and a self-signed HTTPS certificate.
     - Opens the port in Windows Firewall and registers a task that starts the server with Windows and restarts
       it if it stops.
@@ -33,6 +35,12 @@ param(
     # Use a Forge or Ollama folder where it is, without copying (for a computer that already has them).
     [string]$ForgeFolder = "",
     [string]$OllamaFolder = "",
+    # Minutes to look on this computer's drives for models it already has, before downloading them (0: only the
+    # usual folders).
+    [double]$SearchMinutes = 3,
+    # Where the story model runs. Auto: on the GPU if it has room for both models, else on the processor.
+    [ValidateSet("Auto", "GPU", "CPU")]
+    [string]$StoriesOn = "Auto",
     # Start the server at Windows startup, even when nobody is logged on (instead of at your logon).
     [switch]$AtStartup,
     # Skip the firewall rule and the startup task (for a test install without administrator rights).
@@ -54,6 +62,9 @@ $SevenZipUrl = "https://www.7-zip.org/a/7zr.exe"
 $OllamaUrl = "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip"
 $ModelUrl = "https://huggingface.co/stabilityai/sd-turbo/resolve/main/sd_turbo.safetensors"
 $ModelFile = "sd_turbo.safetensors"
+# The published file, to recognise a copy already on this computer.
+$ModelSize = 5214561328
+$ModelSha256 = "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549"
 $StoryModel = "llama3.2:3b"
 
 function Write-Step([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
@@ -79,6 +90,134 @@ function Copy-Folder([string]$from, [string]$to) {
     Write-Note "Copying $from -> $to"
     & robocopy.exe $from $to /E /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Copy failed ($LASTEXITCODE): $from" }
+}
+
+# ---------------------------------------------------------------- Models already on this computer
+
+# The real size of a file, even through a link (Hugging Face's cache is made of links); -1 if it can't be read.
+function Get-FileSize([string]$path) {
+    try {
+        $stream = New-Object IO.FileStream $path, ([IO.FileMode]::Open), ([IO.FileAccess]::Read), ([IO.FileShare]"ReadWrite, Delete")
+        try { return $stream.Length } finally { $stream.Dispose() }
+    }
+    catch { return -1 }
+}
+
+function Test-Sha256([string]$path, [string]$expected) {
+    try { return (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash -eq $expected }
+    catch { return $false }
+}
+
+# Copies under another name first: an interrupted copy is never taken for the whole file.
+function Copy-Whole([string]$from, [string]$to) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $to) | Out-Null
+    [IO.File]::Copy($from, "$to.copying", $true)
+    Move-Item -Force -LiteralPath "$to.copying" $to
+}
+
+# The story model in an Ollama "models" folder: its manifest and files, or nothing if any of them is missing.
+function Get-StoryModel([string]$store) {
+    $name, $tag = $StoryModel -split ":"
+    foreach ($library in @("manifests\registry.ollama.ai\library", "manifests-v2\ollama.com\library")) {
+        # "ollama pull llama3.2" names the same model "latest".
+        foreach ($t in @($tag, "latest")) {
+            $manifest = Join-Path $store "$library\$name\$t"
+            if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { continue }
+            try { $content = [IO.File]::ReadAllText($manifest) | ConvertFrom-Json } catch { continue }
+            $files = @()
+            $whole = $true
+            foreach ($layer in @($content.config) + @($content.layers)) {
+                if ("$($layer.digest)" -notmatch '^sha256:([0-9a-f]{64})$') { $whole = $false; break }
+                $file = Join-Path $store "blobs\sha256-$($Matches[1])"
+                if ((Get-FileSize $file) -ne $layer.size) {
+                    # Newer versions of Ollama also list a manifest they keep elsewhere: not one of the model's files.
+                    if ("$($layer.mediaType)" -match 'manifest') { continue }
+                    $whole = $false; break
+                }
+                $files += [pscustomobject]@{ Path = $file; Sha256 = $Matches[1] }
+            }
+            if (-not $whole -or $files.Count -lt 2) { continue }
+            # "latest" could be another size of the model.
+            if ($t -ne $tag -and [IO.File]::ReadAllText($files[0].Path) -notmatch '"model_type":"3\.2B"') { continue }
+            return [pscustomobject]@{ Store = $store; Manifest = $manifest; Files = $files }
+        }
+    }
+}
+
+# Looks for the models in the folders where the usual programs keep them, then on every local drive, the folders
+# nearest the root first, until both are found or the time is up.
+function Find-Models([bool]$wantImage, [bool]$wantStory, [string[]]$roots, [string[]]$stores, [string[]]$folders, [double]$minutes) {
+    $found = [pscustomobject]@{ Image = $null; Story = $null; Complete = $true }
+    $isImage = { param($path) (Get-FileSize $path) -eq $ModelSize -and (Test-Sha256 $path $ModelSha256) }
+    if ($wantStory) {
+        foreach ($store in $stores) {
+            if ($store -and -not $found.Story) { $found.Story = Get-StoryModel $store }
+        }
+    }
+    if ($wantImage) {
+        foreach ($folder in $folders) {
+            if ($found.Image -or -not $folder) { continue }
+            foreach ($path in @(Get-Item (Join-Path $folder $ModelFile) -ErrorAction SilentlyContinue)) {
+                if (-not $found.Image -and (& $isImage $path.FullName)) { $found.Image = $path.FullName }
+            }
+        }
+    }
+    $missing = { ($wantImage -and -not $found.Image) -or ($wantStory -and -not $found.Story) }
+    if (-not (& $missing) -or $minutes -le 0 -or -not $roots) { return $found }
+
+    Write-Note ("Looking on {0} (up to {1} min)" -f ($roots -join ", "), $minutes)
+    $skip = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in @("Windows", "`$Recycle.Bin", "System Volume Information", "WindowsApps", "node_modules", ".git")) {
+        [void]$skip.Add($name)
+    }
+    $queue = New-Object 'Collections.Generic.Queue[string]'
+    foreach ($root in $roots) { $queue.Enqueue($root) }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($queue.Count -gt 0 -and (& $missing)) {
+        if ($clock.Elapsed.TotalMinutes -ge $minutes) { $found.Complete = $false; break }
+        $folder = $queue.Dequeue()
+        try {
+            if ($wantImage -and -not $found.Image) {
+                $path = [IO.Path]::Combine($folder, $ModelFile)
+                if ([IO.File]::Exists($path) -and (& $isImage $path)) { $found.Image = $path }
+            }
+            foreach ($child in (New-Object IO.DirectoryInfo $folder).EnumerateDirectories()) {
+                # Links could go round in circles; cloud folders would download what they hold.
+                if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                if ($skip.Contains($child.Name)) { continue }
+                if ($child.Name -eq "manifests" -and $wantStory -and -not $found.Story) { $found.Story = Get-StoryModel $folder }
+                $queue.Enqueue($child.FullName)
+            }
+        }
+        catch { } # Not ours to read, or gone meanwhile.
+    }
+    return $found
+}
+
+# ---------------------------------------------------------------- Graphics card
+
+# The NVIDIA card with the most memory (Name, MemoryMB, Driver), or nothing.
+function Get-NvidiaGpu {
+    $smi = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($smi) {
+        $lines = try { & $smi.Source --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits } catch { @() }
+        $cards = foreach ($line in $lines) {
+            $parts = "$line" -split "\s*,\s*"
+            if ($parts.Count -eq 3 -and $parts[1] -match '^\d+$') {
+                [pscustomobject]@{ Name = $parts[0]; MemoryMB = [int]$parts[1]; Driver = $parts[2] }
+            }
+        }
+        if ($cards) { return $cards | Sort-Object MemoryMB -Descending | Select-Object -First 1 }
+    }
+    # Windows knows the card, but its driver doesn't answer: the memory is unknown.
+    $card = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match "NVIDIA" } | Select-Object -First 1
+    if ($card) { return [pscustomobject]@{ Name = $card.Name; MemoryMB = 0; Driver = "" } }
+}
+
+# True if the stories should run on the processor: both models need about 7 GB of the card's memory, and the
+# pictures, far slower without a GPU, go first.
+function Test-StoriesOnCpu($gpu) {
+    return (-not $gpu) -or $gpu.MemoryMB -lt 7500
 }
 
 function New-Key {
@@ -168,8 +307,16 @@ if (-not $Source -and ((Test-Path (Join-Path $Here "forge\run.bat")) -or (Test-P
 if ($Source) { $Source = [IO.Path]::GetFullPath($Source) }
 
 Write-Step "Checking the computer"
-$gpu = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -match "NVIDIA" } | Select-Object -First 1
-if ($gpu) { Write-Note "GPU: $($gpu.Name)" } else { Write-Warn "No NVIDIA GPU found: Forge will be very slow or fail." }
+$gpu = Get-NvidiaGpu
+if (-not $gpu) { Write-Warn "No NVIDIA GPU found: Forge will be very slow or fail." }
+elseif ($gpu.MemoryMB -eq 0) { Write-Warn "$($gpu.Name) found, but its driver doesn't answer: install NVIDIA's latest driver." }
+else {
+    Write-Note ("GPU: {0}, {1:N0} GB, driver {2}" -f $gpu.Name, ($gpu.MemoryMB / 1024), $gpu.Driver)
+    if ($gpu.MemoryMB -lt 3900) { Write-Warn "The image model needs about 4 GB of GPU memory: pictures will be slow or fail." }
+    if ($gpu.Driver -match '^(\d+)' -and [int]$Matches[1] -lt 528) {
+        Write-Warn "This NVIDIA driver is too old for Forge (CUDA 12.1): update it."
+    }
+}
 $drive = (Split-Path -Qualifier ([IO.Path]::GetFullPath($InstallDir))).TrimEnd(":")
 $free = (Get-PSDrive $drive).Free / 1GB
 Write-Note ("Free space on {0}: {1:N0} GB" -f $drive, $free)
@@ -184,6 +331,40 @@ $Downloads = Join-Path $InstallDir "downloads"
 if (-not $NoSystemChanges -and (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
     Write-Note "Stopping the running server to update it."
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+}
+
+# ---------------------------------------------------------------- Models already here
+
+Write-Step "Models"
+$forgeHome = if ($ForgeFolder) { [IO.Path]::GetFullPath($ForgeFolder) } else { Join-Path $InstallDir "forge" }
+$ollamaHome = if ($OllamaFolder) { [IO.Path]::GetFullPath($OllamaFolder) } else { Join-Path $InstallDir "ollama" }
+$forgeModels = "webui\models\Stable-diffusion"
+$wantImage = -not (Test-Path (Join-Path $forgeHome "$forgeModels\$ModelFile"))
+$wantStory = -not (Get-StoryModel (Join-Path $ollamaHome "models"))
+if (-not $wantImage) { Write-Note "Image model: already installed." }
+if (-not $wantStory) { Write-Note "Story model: already installed." }
+$found = $null
+if ($wantImage -or $wantStory) {
+    $users = @(Get-ChildItem (Split-Path -Parent $env:USERPROFILE) -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $stores = @($env:OLLAMA_MODELS) + @($users | ForEach-Object { "$_\.ollama\models" })
+    $folders = @($users | ForEach-Object { "$_\Downloads"; "$_\.cache\huggingface\hub\models--stabilityai--sd-turbo\snapshots\*" })
+    if ($env:HF_HOME) { $folders += "$env:HF_HOME\hub\models--stabilityai--sd-turbo\snapshots\*" }
+    if ($Source) {
+        $stores = @(Join-Path $Source "ollama\models") + $stores
+        $folders = @(Join-Path $Source "forge\$forgeModels") + $folders
+    }
+    $roots = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and "$($_.DriveType)" -in @("Fixed", "Removable") } |
+        ForEach-Object { $_.RootDirectory.FullName })
+    $found = Find-Models $wantImage $wantStory $roots $stores $folders $SearchMinutes
+    if ($wantImage) {
+        if ($found.Image) { Write-Note "Image model: found, will be copied from $($found.Image)" }
+        else { Write-Note "Image model: not found, will be downloaded (5 GB)." }
+    }
+    if ($wantStory) {
+        if ($found.Story) { Write-Note "Story model: found, will be copied from $($found.Story.Store)" }
+        else { Write-Note "Story model: not found, will be downloaded (2 GB)." }
+    }
+    if (-not $found.Complete) { Write-Note "Stopped looking after $SearchMinutes min (-SearchMinutes gives it longer)." }
 }
 
 # ---------------------------------------------------------------- Forge
@@ -233,12 +414,11 @@ if (Test-Path $userBat) {
 $models = Join-Path $Forge "webui\models\Stable-diffusion"
 New-Item -ItemType Directory -Force -Path $models | Out-Null
 if (-not (Test-Path (Join-Path $models $ModelFile))) {
-    $copied = $false
-    if ($Source) {
-        $candidate = Join-Path $Source "forge\webui\models\Stable-diffusion\$ModelFile"
-        if (Test-Path $candidate) { Copy-Item $candidate $models; $copied = $true }
+    if ($found -and $found.Image) {
+        Write-Note "Copying the image model (5 GB) from $($found.Image)"
+        Copy-Whole $found.Image (Join-Path $models $ModelFile)
     }
-    if (-not $copied) {
+    else {
         Write-Note "Image model (5 GB; SD-Turbo, Stability AI non-commercial licence)"
         Get-File $ModelUrl (Join-Path $models $ModelFile)
     }
@@ -267,16 +447,35 @@ else {
         Expand-Archive -Force $zip $Ollama
     }
 }
-$manifest = Join-Path $Ollama ("models\manifests\registry.ollama.ai\library\" + ($StoryModel -replace ":", "\"))
-if (-not (Test-Path $manifest)) {
-    Write-Note "Story model $StoryModel (2 GB)"
-    $env:OLLAMA_MODELS = Join-Path $Ollama "models"
+$store = Join-Path $Ollama "models"
+if (-not (Get-StoryModel $store)) {
+    if ($found -and $found.Story) {
+        Write-Note "Copying the story model (2 GB) from $($found.Story.Store)"
+        $good = $true
+        foreach ($file in $found.Story.Files) {
+            if (-not (Test-Sha256 $file.Path $file.Sha256)) { $good = $false; break }
+            Copy-Whole $file.Path (Join-Path $store ("blobs\" + (Split-Path -Leaf $file.Path)))
+        }
+        if ($good) {
+            Copy-Whole $found.Story.Manifest (Join-Path $store ("manifests\registry.ollama.ai\library\" + ($StoryModel -replace ":", "\")))
+        }
+        else { Write-Warn "That copy is damaged: downloading the model instead." }
+    }
+    $env:OLLAMA_MODELS = $store
     $env:OLLAMA_HOST = "127.0.0.1:11436"
     $serve = Start-Process -FilePath (Join-Path $Ollama "ollama.exe") -ArgumentList "serve" -PassThru -WindowStyle Hidden
     try {
         Start-Sleep -Seconds 3
-        & (Join-Path $Ollama "ollama.exe") pull $StoryModel
-        if ($LASTEXITCODE -ne 0) { throw "Couldn't download $StoryModel" }
+        # Does Ollama itself see the copied model? If not, "pull" gets only what is missing.
+        $listed = $false
+        if (Get-StoryModel $store) {
+            $listed = [bool](& (Join-Path $Ollama "ollama.exe") list | Where-Object { "$_".StartsWith("$StoryModel ") })
+        }
+        if (-not $listed) {
+            Write-Note "Downloading the story model $StoryModel (2 GB)"
+            & (Join-Path $Ollama "ollama.exe") pull $StoryModel
+            if ($LASTEXITCODE -ne 0) { throw "Couldn't download $StoryModel" }
+        }
     }
     finally {
         Stop-Process -Id $serve.Id -Force -ErrorAction SilentlyContinue
@@ -350,6 +549,12 @@ if ($config) {
         }
     }
 }
+# Where the stories run: as asked, else as already set, else from the card's memory.
+if ($StoriesOn -ne "Auto") { $newConfig.ollama["run_on_cpu"] = ($StoriesOn -eq "CPU") }
+elseif (-not $newConfig.ollama.Contains("run_on_cpu")) { $newConfig.ollama["run_on_cpu"] = (Test-StoriesOnCpu $gpu) }
+if ($gpu) { Write-Note "Pictures: on the GPU." } else { Write-Warn "Pictures: no NVIDIA GPU to make them on." }
+if ($newConfig.ollama["run_on_cpu"]) { Write-Note "Stories: on the processor (-StoriesOn GPU to change it)." }
+else { Write-Note "Stories: on the GPU (-StoriesOn CPU to change it)." }
 [IO.File]::WriteAllText($configPath, ($newConfig | ConvertTo-Json -Depth 6))
 foreach ($secret in @($configPath, (Join-Path $ServerDir "key.pem"))) { Protect-File $secret }
 Write-Note "Settings: $configPath"

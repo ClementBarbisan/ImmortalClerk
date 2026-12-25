@@ -9,7 +9,8 @@ Install
 -------
 1. Unzip this folder anywhere on the server computer.
 2. Double-click Install.bat and accept the administrator prompt.
-   It downloads Forge, Ollama and their models (about 8 GB; resumes if interrupted), makes the keys
+   It looks for the models on this computer first, and copies them if they are there. It downloads
+   Forge, Ollama and what is missing (about 8 GB in all; resumes if interrupted), makes the keys
    and the HTTPS certificate, opens the port in Windows Firewall and starts the server.
    Options (add them after Install.bat in a command prompt):
      -Players 4                    make 4 access keys (one per player or group); default 1
@@ -18,6 +19,9 @@ Install
      -InstallDir D:\ClerkServer    where to install; default C:\ImmortalClerkServer
      -AtStartup                    start with Windows even when nobody is logged on
                                    (default: when you log on)
+     -StoriesOn GPU (or CPU)       where the story model runs; default: the GPU from 8 GB of video
+                                   memory, else the processor (pictures always use the GPU)
+     -SearchMinutes 3              how long to look for the models on the drives; 0: usual folders only
      -Source <folder>              copy forge and ollama from a folder instead of downloading
 3. Open C:\ImmortalClerkServer\connection.txt: it has each player's key and the exact line to start
    the game with, or the generationServer.json file they can save next to ImmortalClerk.exe

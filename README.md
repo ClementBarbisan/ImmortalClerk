@@ -59,8 +59,9 @@ and an HTTPS certificate. It needs an NVIDIA GPU with 6 GB of video memory or mo
    ```
 
    This makes `Server\Installer\Output\ImmortalClerkServer-Installer.zip`.
-2. Unzip it on the server computer, double-click **`Install.bat`** and accept the administrator prompt. The first time,
-   it downloads about 8 GB, and an interrupted download resumes.
+2. Unzip it on the server computer, double-click **`Install.bat`** and accept the administrator prompt. It first looks for
+   the two models on the computer (SD-Turbo and Llama 3.2 3B) and copies them if they are there. It downloads the rest,
+   up to about 8 GB, and an interrupted download resumes.
 3. Let Forge finish its own installation, which takes 10 to 20 minutes after the server starts. Follow it in
    `C:\ImmortalClerkServer\Server\logs\server.log`.
 4. Open `C:\ImmortalClerkServer\connection.txt`. It has the address, the certificate fingerprint and one key per player.
@@ -76,6 +77,8 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-PublicHost name` | none | The address players use from the internet: a domain name or your public IP. |
 | `-Port N` | 8790 | The port players connect to. |
 | `-InstallDir path` | `C:\ImmortalClerkServer` | Where everything goes. |
+| `-StoriesOn` | Auto | `GPU` or `CPU`: where the story model runs. Auto uses the GPU from 8 GB of video memory, else the processor. Pictures always use the GPU. |
+| `-SearchMinutes N` | 3 | How long to look for the models on the drives. `0` checks only the usual folders. |
 | `-AtStartup` | off | Start with Windows, even when nobody is logged on. By default, the server starts when you log on. |
 
 To update, run `Install.bat` from a newer installer: keys, certificate and settings are kept. `Uninstall.bat` removes the
