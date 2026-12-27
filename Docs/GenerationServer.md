@@ -111,7 +111,8 @@ second. Both projects then share one loaded model, `gemma3:4b`, which takes abou
 twice. With the pictures, count on an 8 GB card being nearly full.
 
 - The installer asks that Ollama for the model, and downloads it only if it isn't there.
-- That Ollama must be running, both during the install and when the game is played.
+- That Ollama must be running during the install. Afterwards, if it is closed when the game asks for a story, the server
+  opens the Ollama app of the Windows user it runs as (`ollama.app` below). The first story then waits a few seconds more.
 - The model is shared only if the other project uses the same one (or one made from it), with the same length of text:
   `num_ctx` 8192 there, `ollama.context_tokens` here.
 
@@ -271,7 +272,7 @@ ticked, the server starts when you press Play and isn't running yet.
 The development settings listen on `127.0.0.1` without a key, so only this computer can use them. They take
 the stories from the computer's own Ollama (port 11434, `"start": false`) with `gemma3:4b`, to share one loaded model with
 another project. Ollama loads it only once if both ask for the same `context_tokens` (8192) and both leave it on the GPU.
-That Ollama must be running, with the model (`ollama pull gemma3:4b`). To use the game's own instead, remove `"port"`,
+That Ollama must have the model (`ollama pull gemma3:4b`); if it is closed, the server opens its app at the next story. To use the game's own instead, remove `"port"`,
 `"start"` and `"context_tokens"`; its `ollama/` folder needs the model too. To test from another machine, install
 the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to `server_config.json`.
 
@@ -432,7 +433,8 @@ file as the first argument: `python generation_server.py other.json`.
 | `forge.send_size` | 256 | Largest side of the pictures sent to the game. `0` sends them as painted. |
 | `ollama.folder` | `../ollama` | Ollama's folder; its models are in `models/`. |
 | `ollama.port` | 11435 | Ollama's port. Not the usual 11434, so it doesn't clash with a system-wide Ollama. |
-| `ollama.start` | true | `false`: use the Ollama already running on that port, and never start one there. |
+| `ollama.start` | true | `false`: use the Ollama already running on that port, and never start another there. |
+| `ollama.app` | the Ollama app in `%LOCALAPPDATA%` | With `ollama.start` false: the app to open when a story is asked for and that Ollama is closed. `""`: never open it. |
 | `ollama.model` | `gemma3:4b` | Story model. |
 | `ollama.run_on_cpu` | false | Run the stories on the processor and keep the GPU for Forge. The installer sets it from the card's memory. |
 | `ollama.keep_alive` | `30m` | How long Ollama keeps the model loaded. |

@@ -107,26 +107,60 @@ public class Planet : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHa
         return pin != null ? pin.at : civ.data.city;
     }
 
-    /// <summary>A place of the map in plain view, clear of the cities' names, for something that must be seen.</summary>
+    /// <summary>
+    /// A place on land, in plain view and clear of the cities' names, for something that must be seen. When the player
+    /// looks at the open sea, the land that faces them most.
+    /// </summary>
     public Vector2 PlaceInView()
     {
         Civilisation[] civs = FindObjectsByType<Civilisation>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        Vector2 at = MapAt(_rect.rect.center);
-        for (int attempt = 0; attempt < 40; attempt++)
+        for (int attempt = 0; attempt < 150; attempt++)
         {
             // When it is close, only a part of the planet is on screen.
-            Vector2 local = _rect.rect.center + Random.insideUnitCircle * (_rect.rect.height * Mathf.Min(0.3f, size * 0.7f));
-            at = MapAt(local);
-            bool clear = at.y > 0.08f && at.y < 0.92f;
-            foreach (Civilisation civ in civs)
-            {
-                Vector3 city = Local(PlaceOf(civ));
-                clear &= city.z < 0f || Mathf.Abs(city.x - local.x) > 110f || Mathf.Abs(city.y - local.y) > 70f;
-            }
-            if (clear)
-                break;
+            Vector2 seen = MapAt(_rect.rect.center + Random.insideUnitCircle * (_rect.rect.height * Mathf.Min(0.3f, size * 0.7f)));
+            if (OnLand(seen) && ClearOfCities(seen, civs))
+                return seen;
+        }
+        Vector2 at = MapAt(_rect.rect.center);
+        float best = float.MinValue;
+        for (int attempt = 0; attempt < 600; attempt++)
+        {
+            Vector2 place = new Vector2(Random.value, Random.Range(0.08f, 0.92f));
+            if (!OnLand(place))
+                continue;
+            // Land near a city is better than none.
+            float facing = Local(place).z - (ClearOfCities(place, civs) ? 0f : 4f);
+            if (facing <= best)
+                continue;
+            best = facing;
+            at = place;
         }
         return at;
+    }
+
+    /// <summary>True if a place is on land, with some land around it, and not too near the poles.</summary>
+    private static bool OnLand(Vector2 at)
+    {
+        if (at.y <= 0.08f || at.y >= 0.92f)
+            return false;
+        if (BiomeMap.Instance == null)
+            return true;
+        foreach (Vector2 step in new[] { Vector2.zero, Vector2.left, Vector2.right, Vector2.up, Vector2.down })
+            if (BiomeMap.IsWater(BiomeMap.Instance.BiomeAt(at + step * 0.008f)))
+                return false;
+        return true;
+    }
+
+    private bool ClearOfCities(Vector2 at, Civilisation[] civs)
+    {
+        Vector3 local = Local(at);
+        foreach (Civilisation civ in civs)
+        {
+            Vector3 city = Local(PlaceOf(civ));
+            if (city.z * local.z >= 0f && Mathf.Abs(city.x - local.x) <= 110f && Mathf.Abs(city.y - local.y) <= 70f)
+                return false;
+        }
+        return true;
     }
 
     // ---------------------------------------------------------------- Turning
