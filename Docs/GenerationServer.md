@@ -59,6 +59,10 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-ForgeFolder` / `-OllamaFolder` | none | Use an existing Forge or Ollama where it is, without copying it. |
 | `-SearchMinutes N` | 3 | How long to look on the drives for models already there. `0` checks only the usual folders. |
 | `-StoriesOn` | Auto | `GPU` or `CPU`: where the story model runs. Auto decides from the card's memory. |
+| `-ShareOllama` | off | Take the stories from the Ollama already running on the computer: see [Sharing Ollama](#sharing-ollama-with-other-projects). Updates remember it. |
+| `-OwnOllama` | off | Go back to the server's own Ollama. |
+| `-SharedOllamaPort N` | 11434 | The port of the shared Ollama. |
+| `-StoryModel name` | `llama3.2:3b` | Another story model from Ollama's library. With `-ShareOllama`, `gemma3:4b`. Updates keep the one in use. |
 | `-NoSystemChanges` | off | Skip the firewall rule and the startup task. For a test install without administrator rights. |
 | `-NoStart` | off | Don't start the server at the end. |
 
@@ -99,6 +103,17 @@ The installer then reads the NVIDIA card's memory to decide where the models run
 It also warns when the card has less than 4 GB, or when its driver is too old for Forge. `-StoriesOn GPU` or
 `-StoriesOn CPU` overrides the choice, which is saved as `ollama.run_on_cpu` in `server_config.json` and kept by later
 updates.
+
+### Sharing Ollama with other projects
+
+If the computer already runs Ollama for another project, `Install.bat -ShareOllama` uses that one instead of installing a
+second. Both projects then share one loaded model, `gemma3:4b`, which takes about 4 GB of the card's memory once instead of
+twice. With the pictures, count on an 8 GB card being nearly full.
+
+- The installer asks that Ollama for the model, and downloads it only if it isn't there.
+- That Ollama must be running, both during the install and when the game is played.
+- The model is shared only if the other project uses the same one (or one made from it), with the same length of text:
+  `num_ctx` 8192 there, `ollama.context_tokens` here.
 
 ### Making it reachable from the internet
 
@@ -253,8 +268,11 @@ On the development computer, Forge and Ollama are in `forge/` and `ollama/` at t
 by git). **Tools › Generation Server › Start Server** runs `Server/start_server.bat`. With **Launch On Play**
 ticked, the server starts when you press Play and isn't running yet.
 
-The development settings listen on `127.0.0.1` without a key, so only this computer can use them. They run the stories
-on the processor (`"run_on_cpu": true`), to leave video memory for other programs. To test from another machine, install
+The development settings listen on `127.0.0.1` without a key, so only this computer can use them. They take
+the stories from the computer's own Ollama (port 11434, `"start": false`) with `gemma3:4b`, to share one loaded model with
+another project. Ollama loads it only once if both ask for the same `context_tokens` (8192) and both leave it on the GPU.
+That Ollama must be running, with the model (`ollama pull gemma3:4b`). To use the game's own instead, remove `"port"`,
+`"start"`, `"model"` and `"context_tokens"`. To test from another machine, install
 the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to `server_config.json`.
 
 **Tunnels need a key too.** A tunnel such as Cloudflare's reaches the server through `127.0.0.1`, so the server can't tell
@@ -409,14 +427,18 @@ file as the first argument: `python generation_server.py other.json`.
 | `forge.modules` | `[]` | Extra VAE or text-encoder files, for models that need them. |
 | `forge.steps`, `sampler`, `scheduler`, `cfg_scale` | 4, Euler a, SGM Uniform, 1.0 | Generation settings, tuned for SD-Turbo. |
 | `forge.gpu_reserve_mb` | 1024 | GPU memory Forge leaves free. |
+| `forge.eight_bits` | true | Keeps the painter in 8 bits instead of 16: about 850 MB less video memory for practically the same pictures. Not used with a `.gguf` model, already compressed. |
 | `forge.max_size` | 1024 | Largest side a picture is painted at. |
 | `forge.send_size` | 256 | Largest side of the pictures sent to the game. `0` sends them as painted. |
 | `ollama.folder` | `../ollama` | Ollama's folder; its models are in `models/`. |
 | `ollama.port` | 11435 | Ollama's port. Not the usual 11434, so it doesn't clash with a system-wide Ollama. |
+| `ollama.start` | true | `false`: use the Ollama already running on that port, and never start one there. |
 | `ollama.model` | `llama3.2:3b` | Story model. |
 | `ollama.run_on_cpu` | false | Run the stories on the processor and keep the GPU for Forge. The installer sets it from the card's memory. |
 | `ollama.keep_alive` | `30m` | How long Ollama keeps the model loaded. |
+| `ollama.context_tokens` | 2048 | The most text the story model can hold, question and answer. 4096 takes about 650 MB more. |
 | `ollama.max_tokens` | `400` | The longest answer, in tokens (about 3/4 of a word each). A longer one is cut and asked for once more, then given up: the game does without it. `0` for no limit. |
+| `ollama.strict_json` | by the model | Whether Ollama forces the answer's JSON. Gemma models then often never stop, so by default they are asked in words and the server checks the answer. |
 
 At startup the server prints its addresses, how many keys it has and the certificate fingerprint.
 

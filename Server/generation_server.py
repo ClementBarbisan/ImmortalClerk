@@ -37,6 +37,7 @@ import hmac
 import io
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -96,6 +97,8 @@ DEFAULT_CONFIG = {
         "scheduler": "SGM Uniform",
         "cfg_scale": 1.0,
         "gpu_reserve_mb": 1024,
+        # Keeps the painter in 8 bits instead of 16: about 850 MB less video memory for practically the same pictures.
+        "eight_bits": True,
         "max_size": 1024,
         # Pictures are painted at the size the game asks for (SD-Turbo needs 512 to paint well), then shrunk to this
         # before they are sent: lighter on the network and in the game's memory. 0: sent as painted.
@@ -105,12 +108,20 @@ DEFAULT_CONFIG = {
     "ollama": {
         "folder": "../ollama",
         "port": 11435,
+        # False: use the Ollama already running on that port (a system-wide one, on 11434) and never start one there.
+        "start": True,
         "model": "llama3.2:3b",
         "run_on_cpu": False,
         "keep_alive": "30m",
+        # The most text the model can hold, question and answer, in tokens. The game's need under 1000; each 1000 more
+        # takes about 300 MB. 0: Ollama's own choice.
+        "context_tokens": 2048,
         # The longest answer, in tokens (about 3/4 of a word each). The game's need about 150; the model
         # sometimes never stops by itself, which would hold up the queue. 0: no limit.
         "max_tokens": 400,
+        # Whether Ollama forces the answer's JSON letter by letter. Gemma ends its texts with a curly quote, which that
+        # refuses, and then never stops: it is asked in words instead, and its answer checked here. None: by the model.
+        "strict_json": None,
     },
 }
 
@@ -425,6 +436,13 @@ class Forge(Backend):
                 paths.append(found[0])
         # A checkpoint added since Forge started is only known after a refresh.
         http_json(self.url + "/sdapi/v1/refresh-checkpoints", {})
+        # Forge only reads the 8-bit setting when it loads the model, which a change of its reserve makes it do.
+        # A .gguf model is already compressed.
+        eight_bits = bool(self.config["eight_bits"]) and not self.config["checkpoint"].lower().endswith(".gguf")
+        http_json(self.url + "/sdapi/v1/options", {
+            "forge_unet_storage_dtype": "float8-e4m3fn" if eight_bits else "Automatic",
+            "forge_inference_memory": int(self.config["gpu_reserve_mb"]) + 1,
+        })
         http_json(self.url + "/sdapi/v1/options", {
             "sd_model_checkpoint": self.config["checkpoint"],
             "forge_inference_memory": self.config["gpu_reserve_mb"],
@@ -486,10 +504,11 @@ class Forge(Backend):
 
 class Ollama(Backend):
     def __init__(self, config):
-        self.may_start = config["start_backends"]
-        self.revived = 0
         self.config = config["ollama"]
-        self.startup_seconds = config["backend_startup_seconds"]
+        self.may_start = config["start_backends"] and self.config["start"]
+        self.revived = 0
+        # Somebody else's Ollama isn't about to start: don't hold the queue for it.
+        self.startup_seconds = config["backend_startup_seconds"] if self.config["start"] else 20
         self.port = int(self.config["port"])
         self.url = "http://127.0.0.1:%d" % self.port
         self.process = None
@@ -497,6 +516,9 @@ class Ollama(Backend):
     def start(self):
         if port_open(self.port):
             log("Ollama is already running at " + self.url)
+            return
+        if not self.config["start"]:
+            log("Ollama isn't running at " + self.url + ": no stories until it is started.")
             return
         exe = os.path.join(self.config["folder"], "ollama.exe")
         if not os.path.exists(exe):
@@ -516,6 +538,48 @@ class Ollama(Backend):
         except Exception:
             return False
 
+    def strict_json(self):
+        chosen = self.config["strict_json"]
+        return "gemma" not in self.config["model"].lower() if chosen is None else bool(chosen)
+
+    @staticmethod
+    def fields_of(schema):
+        """The text fields of the JSON object the game asks for, or None if it asks for something else."""
+        if not isinstance(schema, dict) or schema.get("type") != "object":
+            return None
+        fields = schema.get("properties")
+        if not isinstance(fields, dict) or not fields:
+            return None
+        if any(not isinstance(v, dict) or v.get("type") != "string" for v in fields.values()):
+            return None
+        return list(fields)
+
+    @staticmethod
+    def read_fields(content, fields):
+        """The JSON object in an answer (often between ``` lines), as clean JSON with just its fields, or None."""
+        start, end = content.find("{"), content.rfind("}")
+        if start < 0 or end < start:
+            return None
+        content = content[start:end + 1]
+        try:
+            found = json.loads(content, strict=False)
+        except ValueError:
+            # Usually a text closed by a curly quote, or quotes inside it: each field's text is what lies between its
+            # name and the next one's.
+            names = [re.search(r'"%s"\s*:\s*["\u201c\u201d]' % re.escape(f), content) for f in fields]
+            if None in names:
+                return None
+            found = {}
+            for field, name in zip(fields, names):
+                after = [n.start() for n in names if n.start() > name.start()]
+                text = content[name.end():min(after) if after else len(content) - 1].strip().rstrip(",").rstrip()
+                if len(text) < 2 or text[-1] not in '"\u201c\u201d':
+                    return None
+                found[field] = text[:-1].replace('\\"', '"').replace("\\n", " ").replace("\n", " ")
+        if any(not isinstance(found.get(f), str) or not found[f].strip() for f in fields):
+            return None
+        return json.dumps({f: found[f].strip() for f in fields}, ensure_ascii=False)
+
     def run(self, job):
         p = job.payload
         give_up = time.time() + self.startup_seconds
@@ -527,6 +591,9 @@ class Ollama(Backend):
         options = {"temperature": max(0.0, min(2.0, float(p.get("temperature", 0.9))))}
         if self.config["run_on_cpu"]:
             options["num_gpu"] = 0
+        context = int(self.config["context_tokens"])
+        if context > 0:
+            options["num_ctx"] = context
         limit = int(self.config["max_tokens"])
         if limit > 0:
             options["num_predict"] = limit
@@ -537,10 +604,23 @@ class Ollama(Backend):
             "options": options,
             "messages": [{"role": "system", "content": p["system"]}, {"role": "user", "content": p["user"]}],
         }
-        if p.get("format") is not None:
+        fields = None if self.strict_json() else self.fields_of(p.get("format"))
+        if fields:
+            body["messages"][0]["content"] += (" Answer only with one JSON object with exactly these text fields: " +
+                                               ", ".join(json.dumps(f, ensure_ascii=False) for f in fields) + ".")
+        elif p.get("format") is not None:
             body["format"] = p["format"]
         started = time.time()
         try:
+            if fields:
+                for attempt in range(3):
+                    reply = http_json(self.url + "/api/chat", body, timeout=600)
+                    content = self.read_fields((reply.get("message") or {}).get("content") or "", fields)
+                    if content is not None:
+                        log("story  %-10s %-40.40s %5.1f s" % (job.client[:10], p.get("what", ""), time.time() - started))
+                        return {"content": content}
+                    log("story  %-10s %-40.40s unreadable, trying again" % (job.client[:10], p.get("what", "")))
+                raise BackendError(502, "The answer couldn't be read three times.")
             reply = http_json(self.url + "/api/chat", body, timeout=600)
             if reply.get("done_reason") == "length":
                 # Cut in the middle, so its JSON can't be read: another try usually ends well.

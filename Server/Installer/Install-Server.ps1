@@ -8,6 +8,8 @@
     - Gets Forge (images) and Ollama (stories), with their models: from -Source if given (a folder holding
       "forge" and "ollama", such as a full installer package), else downloads them from their official pages.
       Models already on this computer are found, checked and copied instead of downloaded.
+      With -ShareOllama, the stories come from the Ollama already on this computer instead: its model is used
+      where it is, and downloaded only if it isn't there.
     - Runs both models on the GPU if it has room for them, else the stories on the processor.
     - Makes the access keys (one per player), and a self-signed HTTPS certificate.
     - Opens the port in Windows Firewall and registers a task that starts the server with Windows and restarts
@@ -19,6 +21,9 @@
 
 .EXAMPLE
     .\Install-Server.ps1 -Players 4 -PublicHost myserver.duckdns.org
+
+.EXAMPLE
+    .\Install-Server.ps1 -ShareOllama
 #>
 [CmdletBinding()]
 param(
@@ -41,6 +46,14 @@ param(
     # Where the story model runs. Auto: on the GPU if it has room for both models, else on the processor.
     [ValidateSet("Auto", "GPU", "CPU")]
     [string]$StoriesOn = "Auto",
+    # Take the stories from the Ollama already running on this computer (the usual one, port 11434) instead of
+    # installing another: several projects then share one loaded model. Updates remember it; -OwnOllama goes
+    # back to the server's own.
+    [switch]$ShareOllama,
+    [switch]$OwnOllama,
+    [int]$SharedOllamaPort = 11434,
+    # The story model. Default: llama3.2:3b, or gemma3:4b with -ShareOllama; updates keep the one in use.
+    [string]$StoryModel = "",
     # Start the server at Windows startup, even when nobody is logged on (instead of at your logon).
     [switch]$AtStartup,
     # Skip the firewall rule and the startup task (for a test install without administrator rights).
@@ -70,7 +83,12 @@ $ModelCopies = @(
     [pscustomobject]@{ Name = $ModelFile; Size = 2607364064; Sha256 = "6b33199dfab91d92b9b5b9377200ff1b78d5a8106a8873fdfb82a73322b6a251" },
     [pscustomobject]@{ Name = $FullModelFile; Size = 5214561328; Sha256 = "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549" }
 )
-$StoryModel = "llama3.2:3b"
+# What the installer knows of the story models: their download, and how Ollama describes them (to know what a model
+# only called "latest" is).
+$StoryModels = @{
+    "llama3.2:3b" = [pscustomobject]@{ GB = "2 GB"; Type = "3.2B" }
+    "gemma3:4b"   = [pscustomobject]@{ GB = "3.3 GB"; Type = "3.9B" }
+}
 
 function Write-Step([string]$text) { Write-Host ""; Write-Host "== $text" -ForegroundColor Cyan }
 function Write-Note([string]$text) { Write-Host "   $text" }
@@ -143,7 +161,10 @@ function Get-StoryModel([string]$store) {
             }
             if (-not $whole -or $files.Count -lt 2) { continue }
             # "latest" could be another size of the model.
-            if ($t -ne $tag -and [IO.File]::ReadAllText($files[0].Path) -notmatch '"model_type":"3\.2B"') { continue }
+            if ($t -ne $tag) {
+                $known = $StoryModels[$StoryModel]
+                if (-not $known -or [IO.File]::ReadAllText($files[0].Path) -notmatch ('"model_type":"' + [regex]::Escape($known.Type) + '"')) { continue }
+            }
             return [pscustomobject]@{ Store = $store; Manifest = $manifest; Files = $files }
         }
     }
@@ -201,6 +222,32 @@ function Find-Models([bool]$wantImage, [bool]$wantStory, [string[]]$roots, [stri
         catch { } # Not ours to read, or gone meanwhile.
     }
     return $found
+}
+
+# ---------------------------------------------------------------- The computer's own Ollama
+
+# The names of the models the shared Ollama has; an error if it doesn't answer.
+function Get-SharedModels {
+    try { $tags = Invoke-RestMethod "http://127.0.0.1:$SharedOllamaPort/api/tags" -TimeoutSec 10 }
+    catch {
+        throw ("No Ollama answers on port $SharedOllamaPort. Start Ollama (from the Start menu) and run this again, " +
+            "or run it with -OwnOllama to install the server's own.")
+    }
+    return @($tags.models | ForEach-Object { "$($_.name)" })
+}
+
+# Has the shared Ollama download the model, showing its progress.
+function Install-SharedModel {
+    $request = @{ model = $StoryModel } | ConvertTo-Json -Compress
+    $last = ""
+    $request | & curl.exe -sS -N --fail "http://127.0.0.1:$SharedOllamaPort/api/pull" -d "@-" | ForEach-Object {
+        try { $line = $_ | ConvertFrom-Json } catch { return }
+        if ($line.error) { Write-Warn $line.error; return }
+        $text = "$($line.status)"
+        if ($line.total) { $text = "{0:N0}% of {1:N1} GB" -f ([Math]::Floor(10 * $line.completed / $line.total) * 10), ($line.total / 1GB) }
+        if ($text -ne $last) { Write-Note $text; $last = $text }
+    }
+    if ((Get-SharedModels) -notcontains $StoryModel) { throw "Couldn't download $StoryModel" }
 }
 
 # ---------------------------------------------------------------- Graphics card
@@ -333,6 +380,26 @@ if ($free -lt 25 -and -not ($ForgeFolder -and $OllamaFolder)) { Write-Warn "Forg
 
 $InstallDir = [IO.Path]::GetFullPath($InstallDir)
 $ServerDir = Join-Path $InstallDir "Server"
+$configPath = Join-Path $ServerDir "server_config.json"
+$config = $null
+if (Test-Path $configPath) { $config = Get-Content -Raw $configPath | ConvertFrom-Json }
+
+# Whose Ollama and which story model: as asked, else as already set.
+$wasShared = [bool]($config -and $config.ollama -and $config.ollama.start -eq $false)
+if ($ShareOllama -and ($OwnOllama -or $OllamaFolder)) { throw "Choose either -ShareOllama, or the server's own Ollama (-OwnOllama, -OllamaFolder)." }
+$Shared = [bool]$ShareOllama -or ($wasShared -and -not $OwnOllama -and -not $OllamaFolder)
+if ($Shared -and $wasShared -and $config.ollama.port -and -not $PSBoundParameters.ContainsKey("SharedOllamaPort")) {
+    $SharedOllamaPort = [int]$config.ollama.port
+}
+if (-not $StoryModel) {
+    if ($Shared -eq $wasShared -and $config -and $config.ollama.model) { $StoryModel = $config.ollama.model }
+    elseif ($Shared) { $StoryModel = "gemma3:4b" }
+    else { $StoryModel = "llama3.2:3b" }
+}
+if ($StoryModel -notmatch ":") { $StoryModel += ":latest" }
+$storySize = if ($StoryModels[$StoryModel]) { $StoryModels[$StoryModel].GB } else { "its size depends on the model" }
+# Before the long downloads: a shared Ollama that doesn't run stops the install here.
+$sharedModels = if ($Shared) { @(Get-SharedModels) } else { @() }
 New-Item -ItemType Directory -Force -Path $ServerDir, (Join-Path $InstallDir "downloads"), (Join-Path $ServerDir "logs") | Out-Null
 $Downloads = Join-Path $InstallDir "downloads"
 
@@ -349,9 +416,13 @@ $forgeHome = if ($ForgeFolder) { [IO.Path]::GetFullPath($ForgeFolder) } else { J
 $ollamaHome = if ($OllamaFolder) { [IO.Path]::GetFullPath($OllamaFolder) } else { Join-Path $InstallDir "ollama" }
 $forgeModels = "webui\models\Stable-diffusion"
 $wantImage = -not (Test-Path (Join-Path $forgeHome "$forgeModels\$ModelFile"))
-$wantStory = -not (Get-StoryModel (Join-Path $ollamaHome "models"))
+$wantStory = -not $Shared -and -not (Get-StoryModel (Join-Path $ollamaHome "models"))
 if (-not $wantImage) { Write-Note "Image model: already installed." }
-if (-not $wantStory) { Write-Note "Story model: already installed." }
+if ($Shared) {
+    if ($sharedModels -contains $StoryModel) { Write-Note "Story model: $StoryModel is already in this computer's Ollama, nothing to download." }
+    else { Write-Note "Story model: $StoryModel isn't in this computer's Ollama, will be downloaded ($storySize)." }
+}
+elseif (-not $wantStory) { Write-Note "Story model: already installed." }
 $found = $null
 if ($wantImage -or $wantStory) {
     $users = @(Get-ChildItem (Split-Path -Parent $env:USERPROFILE) -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
@@ -373,7 +444,7 @@ if ($wantImage -or $wantStory) {
     }
     if ($wantStory) {
         if ($found.Story) { Write-Note "Story model: found in $($found.Story.Store)" }
-        else { Write-Note "Story model: not found, will be downloaded (2 GB)." }
+        else { Write-Note "Story model: not found, will be downloaded ($storySize)." }
     }
     if (-not $found.Complete) { Write-Note "Stopped looking after $SearchMinutes min (-SearchMinutes gives it longer)." }
 }
@@ -450,7 +521,12 @@ Write-Note "Model: $ModelFile"
 # ---------------------------------------------------------------- Ollama
 
 Write-Step "Ollama (stories)"
-if ($OllamaFolder) {
+if ($Shared) {
+    # Nothing is installed there: the server only talks to it.
+    $Ollama = Join-Path $InstallDir "ollama"
+    Write-Note "Using the Ollama already on this computer, port $SharedOllamaPort."
+}
+elseif ($OllamaFolder) {
     $Ollama = [IO.Path]::GetFullPath($OllamaFolder)
     Write-Note "Using Ollama where it is: $Ollama"
 }
@@ -470,9 +546,15 @@ else {
     }
 }
 $store = Join-Path $Ollama "models"
-if (-not (Get-StoryModel $store)) {
+if ($Shared) {
+    if ($sharedModels -notcontains $StoryModel) {
+        Write-Note "Downloading the story model $StoryModel ($storySize)"
+        Install-SharedModel
+    }
+}
+elseif (-not (Get-StoryModel $store)) {
     if ($found -and $found.Story) {
-        Write-Note "Copying the story model (2 GB) from $($found.Story.Store)"
+        Write-Note "Copying the story model ($storySize) from $($found.Story.Store)"
         $good = $true
         foreach ($file in $found.Story.Files) {
             if (-not (Test-Sha256 $file.Path $file.Sha256)) { $good = $false; break }
@@ -494,7 +576,7 @@ if (-not (Get-StoryModel $store)) {
             $listed = [bool](& (Join-Path $Ollama "ollama.exe") list | Where-Object { "$_".StartsWith("$StoryModel ") })
         }
         if (-not $listed) {
-            Write-Note "Downloading the story model $StoryModel (2 GB)"
+            Write-Note "Downloading the story model $StoryModel ($storySize)"
             & (Join-Path $Ollama "ollama.exe") pull $StoryModel
             if ($LASTEXITCODE -ne 0) { throw "Couldn't download $StoryModel" }
         }
@@ -515,9 +597,6 @@ foreach ($file in @("generation_server.py", "halve_model.py", "start_server.bat"
 }
 Copy-Item -Force (Join-Path $Here "New-PlayerKey.ps1") $ServerDir
 
-$configPath = Join-Path $ServerDir "server_config.json"
-$config = $null
-if (Test-Path $configPath) { $config = Get-Content -Raw $configPath | ConvertFrom-Json }
 $keys = @()
 if ($config -and $config.keys) { $keys = @($config.keys) }
 if ($keys.Count -eq 0) {
@@ -558,6 +637,12 @@ $newConfig = [ordered]@{
     forge                   = [ordered]@{ folder = (Get-RelativeOrFull $Forge); checkpoint = $ModelFile }
     ollama                  = [ordered]@{ folder = (Get-RelativeOrFull $Ollama); model = $StoryModel }
 }
+if ($Shared) {
+    $newConfig.ollama["port"] = $SharedOllamaPort
+    $newConfig.ollama["start"] = $false
+}
+# These go with whose Ollama it is: not kept when that changes.
+$ollamaOnly = if ($Shared -ne $wasShared) { @("port", "start", "context_tokens", "run_on_cpu") } else { @() }
 # Settings changed by hand are kept (limits, GPU reserve, sampler...).
 if ($config) {
     foreach ($name in @("limits", "web_origins", "request_timeout_seconds", "backend_startup_seconds")) {
@@ -566,6 +651,7 @@ if ($config) {
     foreach ($section in @("forge", "ollama")) {
         if ($config.PSObject.Properties[$section]) {
             foreach ($p in $config.$section.PSObject.Properties) {
+                if ($section -eq "ollama" -and $ollamaOnly -contains $p.Name) { continue }
                 if ($p.Name -ne "folder" -and -not $newConfig[$section].Contains($p.Name)) { $newConfig[$section][$p.Name] = $p.Value }
             }
         }
@@ -573,7 +659,12 @@ if ($config) {
 }
 # Where the stories run: as asked, else as already set, else from the card's memory.
 if ($StoriesOn -ne "Auto") { $newConfig.ollama["run_on_cpu"] = ($StoriesOn -eq "CPU") }
-elseif (-not $newConfig.ollama.Contains("run_on_cpu")) { $newConfig.ollama["run_on_cpu"] = (Test-StoriesOnCpu $gpu) }
+elseif (-not $newConfig.ollama.Contains("run_on_cpu")) {
+    # A shared Ollama decides by itself: asking for the processor would load the model a second time.
+    $newConfig.ollama["run_on_cpu"] = -not $Shared -and (Test-StoriesOnCpu $gpu)
+}
+# Ollama only shares a loaded model between programs that ask for the same length of text.
+if ($Shared -and -not $newConfig.ollama.Contains("context_tokens")) { $newConfig.ollama["context_tokens"] = 8192 }
 if ($gpu) { Write-Note "Pictures: on the GPU." } else { Write-Warn "Pictures: no NVIDIA GPU to make them on." }
 if ($newConfig.ollama["run_on_cpu"]) { Write-Note "Stories: on the processor (-StoriesOn GPU to change it)." }
 else { Write-Note "Stories: on the GPU (-StoriesOn CPU to change it)." }
@@ -609,6 +700,7 @@ if (-not $NoSystemChanges) {
         $trigger = New-ScheduledTaskTrigger -AtStartup
         $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
         Write-Note "The server starts with Windows, even when nobody is logged on."
+        if ($Shared) { Write-Warn "This computer's Ollama usually starts when you log on: no stories until then." }
     }
     else {
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name

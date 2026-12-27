@@ -86,6 +86,7 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-Port N` | 8790 | The port players connect to. |
 | `-InstallDir path` | `C:\ImmortalClerkServer` | Where everything goes. |
 | `-StoriesOn` | Auto | `GPU` or `CPU`: where the story model runs. Auto uses the GPU from 8 GB of video memory, else the processor. Pictures always use the GPU. |
+| `-ShareOllama` | off | Take the stories from the Ollama already running on the computer (`gemma3:4b`, downloaded only if missing), to share one loaded model with other projects. `-OwnOllama` goes back. |
 | `-SearchMinutes N` | 3 | How long to look for the models on the drives. `0` checks only the usual folders. |
 | `-AtStartup` | off | Start with Windows, even when nobody is logged on. By default, the server starts when you log on. |
 

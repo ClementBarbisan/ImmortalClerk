@@ -19,9 +19,11 @@
   },
   "ollama": {
     "folder": "../ollama",
-    "port": 11435,
-    "model": "llama3.2:3b",
-    "run_on_cpu": true,
+    "port": 11434,
+    "start": false,
+    "model": "gemma3:4b",
+    "run_on_cpu": false,
+    "context_tokens": 8192,
     "keep_alive": "30m"
   },
   "keys": []

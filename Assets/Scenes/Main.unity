@@ -458,6 +458,7 @@ MonoBehaviour:
     TechnologyTree: []
     styleWords: []
     wordStyle: {x: 0, y: 0, z: 0, w: 0}
+    artCulture: 
     journal: []
     civName: 
     activeEvents: []
@@ -583,7 +584,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 64577dc74adfb4544af305533aea5ad9, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  secondsPerMessage: 5
+  secondsPerMessage: 7.5
   _text: {fileID: 4190403908849106337, guid: 8c358762394f7ab419f030031f2b10b7, type: 3}
   textColor: {r: 0, g: 0, b: 0, a: 1}
   fontSize: 20

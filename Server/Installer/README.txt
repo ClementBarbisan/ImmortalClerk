@@ -21,6 +21,11 @@ Install
                                    (default: when you log on)
      -StoriesOn GPU (or CPU)       where the story model runs; default: the GPU from 8 GB of video
                                    memory, else the processor (pictures always use the GPU)
+     -ShareOllama                  take the stories from the Ollama already running on this computer
+                                   (port 11434), with gemma3:4b: several projects then share one
+                                   loaded model. It is downloaded only if that Ollama doesn't have it.
+     -OwnOllama                    go back to the server's own Ollama
+     -StoryModel gemma3:4b         another story model from Ollama's library
      -SearchMinutes 3              how long to look for the models on the drives; 0: usual folders only
      -Source <folder>              copy forge and ollama from a folder instead of downloading
 3. Open C:\ImmortalClerkServer\connection.txt: it has each player's key and the exact line to start
@@ -57,4 +62,4 @@ Manage
 - Uninstall:        Uninstall.bat (add -DeleteFiles to delete everything).
 
 Licences: SD-Turbo is under the Stability AI Non-Commercial Research Community licence;
-Llama 3.2 under the Llama 3.2 Community licence; Forge (AGPL-3.0) and Ollama (MIT) under theirs.
+Llama 3.2 under the Llama 3.2 Community licence; Gemma 3 under the Gemma terms of use; Forge (AGPL-3.0) and Ollama (MIT) under theirs.
