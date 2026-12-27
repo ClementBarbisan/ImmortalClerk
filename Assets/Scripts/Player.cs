@@ -105,6 +105,7 @@ public class Player : MonoBehaviour
         Instance = this;
         Achievements.EarnedThisGame.Clear();
         WorldHistory.Clear();
+        ClerkMirror.Clear();
         // A UI game doesn't need more; rendering uncapped heats the GPU that also generates the tech images.
         QualitySettings.vSyncCount = 0;
         Application.targetFrameRate = 30;
@@ -352,6 +353,7 @@ public class Player : MonoBehaviour
         _ended = true;
         Debug.Log("[Endings] Year " + turn + ": " + GameSummary.Title + ".");
         WorldHistory.Capture(turn, Seed, _civilisations);
+        ClerkMirror.Capture(turn, _civilisations);
         PlayerPrefs.DeleteAll();
         GameSave.Delete();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + (won ? 1 : 2));

@@ -24,6 +24,9 @@ public static class WordSense
 
     /// <summary>How much themes, and leanings, count.</summary>
     private const float ThemeWeight = 4f, LeaningWeight = 0.4f;
+    /// <summary>How much what the people knows best counts beside the sentence: two peoples told the same words don't
+    /// always learn the same one.</summary>
+    private const float MindWeight = 0.6f;
     /// <summary>How much of a word's usual fit is taken from its fit with the sentence.</summary>
     private const float UsualWeight = 0.65f;
 
@@ -39,6 +42,8 @@ public static class WordSense
             {
                 File file = text != null ? JsonUtility.FromJson<File>(text.text) : null;
                 foreach (Theme theme in file?.themes ?? new List<Theme>())
+                {
+                    _sizes[theme.name] = theme.words.Count;
                     foreach (string name in theme.words)
                     {
                         if (!_themes.TryGetValue(name, out List<Theme> themes))
@@ -46,6 +51,7 @@ public static class WordSense
                         if (!themes.Contains(theme))
                             themes.Add(theme);
                     }
+                }
             }
             catch (Exception e)
             {
@@ -57,10 +63,10 @@ public static class WordSense
 
     /// <summary>
     /// The words not known yet, the closest to the sentence (subject, verb, object) first. In their usual order when
-    /// there is no such sentence.
+    /// there is no such sentence. With the people's mind, what it knows best counts a little too.
     /// </summary>
     public static List<JsonParser.Word> Closest(List<JsonParser.Word> words, List<string> sentence, JsonParser.Technos tech,
-        List<JsonParser.Technos> tree)
+        List<JsonParser.Technos> tree, Mind mind = null)
     {
         List<JsonParser.Word> unknown = words.FindAll(w => !w.useable);
         if (sentence.Count != 3 || unknown.Count < 2)
@@ -89,13 +95,27 @@ public static class WordSense
                 foreach (JsonParser.Word o in objects)
                     usual += Fit(word, v, o, v.value + o.value);
             usual /= Mathf.Max(1, verbs.Count * objects.Count);
-            fits[word] = Fit(word, verb, obj, meaning) - UsualWeight * usual;
+            fits[word] = Fit(word, verb, obj, meaning) - UsualWeight * usual + (mind != null ? MindWeight * mind.Knows(word.name) : 0f);
         }
         // Ties keep the tree's order.
         List<JsonParser.Word> order = new List<JsonParser.Word>(unknown);
         order.Sort((a, b) => fits[a] != fits[b] ? fits[b].CompareTo(fits[a]) : unknown.IndexOf(a).CompareTo(unknown.IndexOf(b)));
         return order;
     }
+
+    /// <summary>The names of a word's themes.</summary>
+    public static List<string> ThemesFor(string word) => ThemesOf(word).ConvertAll(t => t.name);
+
+    /// <summary>How many words a theme has.</summary>
+    public static int ThemeSize(string theme)
+    {
+        return _sizes.TryGetValue(theme, out int size) ? size : 1;
+    }
+
+    private static readonly Dictionary<string, int> _sizes = new Dictionary<string, int>();
+
+    /// <summary>How much two words have to do with each other: 0 when they share no theme.</summary>
+    public static float Nearness(string word, string other) => Shared(ThemesOf(word), other);
 
     private static float Fit(JsonParser.Word word, JsonParser.Word verb, JsonParser.Word obj, Vector4 meaning)
     {

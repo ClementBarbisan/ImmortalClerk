@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 /// <summary>
 /// Hides this UI panel when the player clicks or taps anywhere outside it.
@@ -78,18 +80,21 @@ public class CloseOnClickOutside : MonoBehaviour
 
     private static bool PressedThisFrame(out Vector2 position)
     {
-        if (Input.GetMouseButtonDown(0))
+        Mouse mouse = Mouse.current;
+        if (mouse != null && mouse.leftButton.wasPressedThisFrame)
         {
-            position = Input.mousePosition;
+            position = mouse.position.ReadValue();
             return true;
         }
-        for (int i = 0; i < Input.touchCount; i++)
+        if (Touchscreen.current != null)
         {
-            Touch touch = Input.GetTouch(i);
-            if (touch.phase == TouchPhase.Began)
+            foreach (TouchControl touch in Touchscreen.current.touches)
             {
-                position = touch.position;
-                return true;
+                if (touch.press.wasPressedThisFrame)
+                {
+                    position = touch.position.ReadValue();
+                    return true;
+                }
             }
         }
         position = default;

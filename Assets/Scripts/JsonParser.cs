@@ -119,7 +119,39 @@ public class JsonParser : MonoBehaviour
         public List<SituationState> situations;
         /// <summary>The year a plague last struck them unprotected (0: never).</summary>
         public int lastPlagueYear;
+        /// <summary>The words they once took for another, and understand since (see CivilisationMind); how many times
+        /// that happened, and how many sentences they were told.</summary>
+        public List<string> explained;
+        public int misunderstood;
+        public int sentencesTold;
+        /// <summary>How they saw themselves, age after age (see SelfPortraits).</summary>
+        public List<Portrait> portraits;
+        /// <summary>In the player's own data: the words said, and which leanings they spoke for (see ClerkMirror).</summary>
+        public List<Said> said;
+        public Vector4 spokeFor;
     };
+
+    /// <summary>A word the player said, and how many times.</summary>
+    [Serializable]
+    public class Said
+    {
+        public string word;
+        public int count;
+    }
+
+    /// <summary>A civilisation's picture of itself at the end of an age: the building that holds what it knows.</summary>
+    [Serializable]
+    public class Portrait
+    {
+        public int year;
+        /// <summary>The age's name, or empty.</summary>
+        public string title;
+        /// <summary>What they knew best then (Mind's themes), their strongest leaning, and the latest sentence that
+        /// taught them something.</summary>
+        public List<string> themes;
+        public int leaning;
+        public string sentence;
+    }
 
     /// <summary>How a civilisation stands in one of Laws' situations.</summary>
     [Serializable]

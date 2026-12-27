@@ -20,6 +20,7 @@ public class CivilisationJournal : MonoBehaviour
     private RectTransform _content;
     private TextMeshProUGUI _title;
     private GameObject _relics;
+    private Image _self;
 
     private List<JsonParser.JournalEntry> Entries
     {
@@ -73,6 +74,8 @@ public class CivilisationJournal : MonoBehaviour
         if (_civ == null)
             return;
         ShowLatest();
+        if (_self != null)
+            _civ.ShowSelf(_self);
         if (_relics != null)
             _relics.SetActive(_civ.data.relics != null && _civ.data.relics.Count > 0);
         if (_window != null && _window.activeSelf)
@@ -195,7 +198,17 @@ public class CivilisationJournal : MonoBehaviour
         box.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.85f);
 
         TextMeshProUGUI heading = AddText(boxRect, "Heading", "<b>Journal</b>", 22f, TextAlignmentOptions.Top);
-        Stretch(heading.rectTransform, new Vector2(0f, 0.62f), Vector2.one, new Vector2(30f, 0f), new Vector2(-30f, -22f));
+        Stretch(heading.rectTransform, new Vector2(0f, 0.62f), Vector2.one, new Vector2(100f, 0f), new Vector2(-30f, -22f));
+        // Who they are now, in the corner: a click shows who they were.
+        _self = UiKit.Picture(boxRect, null, 62f);
+        RectTransform selfRect = (RectTransform)_self.transform;
+        selfRect.anchorMin = selfRect.anchorMax = selfRect.pivot = new Vector2(0f, 1f);
+        selfRect.sizeDelta = new Vector2(62f, 62f);
+        selfRect.anchoredPosition = new Vector2(32f, -24f);
+        _self.raycastTarget = true;
+        Button self = _self.gameObject.AddComponent<Button>();
+        self.transition = Selectable.Transition.None;
+        self.onClick.AddListener(_civ.OpenSelf);
         _latestText = AddText(boxRect, "Latest", "", 14f, TextAlignmentOptions.Center);
         Stretch(_latestText.rectTransform, new Vector2(0f, 0.36f), new Vector2(1f, 0.64f), new Vector2(32f, 0f),
             new Vector2(-32f, 0f));

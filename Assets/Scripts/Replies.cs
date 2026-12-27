@@ -8,7 +8,7 @@ using UnityEngine;
 /// </summary>
 public static class Replies
 {
-    public enum Mood { Plain, Misheard, Troubled, Answered, Stale, Distrust, Idea }
+    public enum Mood { Plain, Misheard, Troubled, Answered, Stale, Distrust, Idea, Foreign }
 
     private static readonly Dictionary<Mood, string[]> ByMood = new Dictionary<Mood, string[]>
     {
@@ -18,6 +18,13 @@ public static class Replies
             "Did you say \"{s}\"? The people at the back swear you did.",
             "\"{s}\". We wrote it down exactly as you said it. Didn't we?",
             "\"{s}\"! At last, something we can use."
+        } },
+        { Mood.Foreign, new[]
+        {
+            "\"{s}\"? Ah, you mean the thing we already do.",
+            "We had no word for that, so we used one of ours: \"{s}\".",
+            "The young ones think you meant something else. The old ones know you meant \"{s}\".",
+            "\"{s}\". It is exactly as we have always seen it."
         } },
         { Mood.Troubled, new[]
         {

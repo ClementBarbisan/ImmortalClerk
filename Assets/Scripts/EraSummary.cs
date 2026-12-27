@@ -43,8 +43,8 @@ public class EraSummary : MonoBehaviour
 
     private bool Hovered()
     {
-        return RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_card.transform, Input.mousePosition,
-            null);
+        return RectTransformUtility.RectangleContainsScreenPoint((RectTransform)_card.transform,
+            UiKit.PointerPosition, null);
     }
 
     private void Display(Transform canvas, string civName, int year, string title, string story, string shift,

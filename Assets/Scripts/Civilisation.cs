@@ -81,6 +81,8 @@ public partial class Civilisation : MonoBehaviour
     private static readonly Vector2 RightColumn = new Vector2(0.705f, 0.96f);
     private static readonly Vector2 MiddleRow = new Vector2(0.42f, 0.765f);
     private static readonly Vector2 BottomRow = new Vector2(0.05f, 0.40f);
+    // Bottom and top of the text over the Submit button, from the bottom of the sentence panel.
+    private static readonly Vector2 TechTextRow = new Vector2(68f, 118f);
     /// <summary>Height of the gauges' centres: their buds stay under the frame, their labels above the lists.</summary>
     private const float GaugeRow = 0.9f;
     private readonly Dictionary<string, ResearchItem> _researchItems = new Dictionary<string, ResearchItem>();
@@ -220,6 +222,7 @@ public partial class Civilisation : MonoBehaviour
         // Stories from a loaded game, in tech tree order.
         _chronicle.AddRange(data.TechnologyTree.FindAll(x => !string.IsNullOrEmpty(x.story)));
         _journal = gameObject.AddComponent<CivilisationJournal>();
+        RepaintSelf();
         _journal.Init(this, (RectTransform)_open.transform, new Vector2(LeftColumn.x, BottomRow.x),
             new Vector2(LeftColumn.y, BottomRow.y),
             _autoTechText.font);
@@ -507,6 +510,7 @@ public partial class Civilisation : MonoBehaviour
                 if (width > room && room > 0f)
                     slots.localScale = Vector3.one * (room / width);
             }
+            PlaceTechText();
         }
 
         foreach (string popup in new[] { "Panel" })
@@ -520,6 +524,23 @@ public partial class Civilisation : MonoBehaviour
             MakeOpaque(open.Find(name));
         MakeOpaque(_resultPanel != null ? _resultPanel.transform : null);
         MakeOpaque(abstractPanel);
+    }
+
+    /// <summary>
+    /// The technology the sentence leads to: on the width of the sentence panel, between its words and the Submit
+    /// button, clear of both.
+    /// </summary>
+    private void PlaceTechText()
+    {
+        RectTransform rect = _autoTechText.rectTransform;
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = new Vector2(1f, 0f);
+        rect.offsetMin = new Vector2(34f, TechTextRow.x);
+        rect.offsetMax = new Vector2(-34f, TechTextRow.y);
+        _autoTechText.margin = Vector4.zero;
+        _autoTechText.fontSizeMin = 14f;
+        _autoTechText.fontSizeMax = 22f;
+        _autoTechText.alignment = TextAlignmentOptions.Center;
     }
 
     private static void PlaceIn(Transform target, Vector2 columns, Vector2 rows)
@@ -734,7 +755,7 @@ public partial class Civilisation : MonoBehaviour
                        ? " Their land is worn out and feeds them badly." : ""),
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
             values = (_imageGenerator.DescribeLeanings(_currentValues) + " " +
-                      Concepts.Describe(Concepts.Of(data)) + " " + DescribeLaws()).Trim(),
+                      Concepts.Describe(Concepts.Of(data)) + " " + DescribeLaws() + " " + DescribeMind()).Trim(),
             technology = technology,
             words = words,
             year = Player.Instance != null ? Player.Instance.turn : -1
@@ -780,6 +801,8 @@ public partial class Civilisation : MonoBehaviour
                             (string.IsNullOrEmpty(tech.imagePhrase)
                                 ? "."
                                 : ". Of its words, it is among the closest to the sentence that taught them, \"" + tech.imagePhrase + "\"."), null, newWord);
+                    _mind = null;
+                    SeeThemselves();
                     TakeConcept(tech.name);
                     DiscoveredForRelics(tech.name);
                     if (tech.name == "aerospatial")
@@ -826,7 +849,10 @@ public partial class Civilisation : MonoBehaviour
 
         // They may hear a word wrong: from here on, the sentence is what they heard.
         List<string> said = GetSentenceWords();
-        bool misheard = Mishear();
+        ClerkMirror.Remember(this, said, VoiceOf(said));
+        // Or take a word too far from what they know for the nearest thing they do know.
+        Reading reading = Understand();
+        bool misheard = reading == null && Mishear();
         // The words are always heard by the civilisation, whether or not they lead to a new technology.
         List<string> wordTechs = GetWordTechs();
         int techIndex = FindNewTech(wordTechs, out string knownTech);
@@ -862,6 +888,16 @@ public partial class Civilisation : MonoBehaviour
                              string.Join(" ", sentence) + "\".";
             Notify(DisplayName + " : " + mistake);
             _journal?.Add("misheard", "A misunderstanding", mistake + " The more they trust you, the better they listen.");
+        }
+        if (reading != null)
+        {
+            string word = said[(int)reading.card.type];
+            Notify(DisplayName + " : they took \"" + word + "\" for \"" + reading.word.name + "\". They know " +
+                   Mind.Name(reading.because) + " better.");
+            _journal?.Add("understood", "Understood in their own way", "You said \"" + string.Join(" ", said) +
+                "\", and they understood \"" + string.Join(" ", sentence) + "\". \"" + word +
+                "\" was too far from what they know, and they know " + Mind.Name(reading.because) +
+                ". You explained it since: they will understand it next time.", null, reading.word.name);
         }
         // Words heard too often lately move them less.
         float freshness = SentenceFreshness(sentence);
@@ -904,7 +940,8 @@ public partial class Civilisation : MonoBehaviour
         CheckCollapse();
         // The card of a secret sentence speaks for them.
         if (!secret && !done)
-            Answer(misheard ? Replies.Mood.Misheard
+            Answer(reading != null ? Replies.Mood.Foreign
+                : misheard ? Replies.Mood.Misheard
                 : answered ? Replies.Mood.Answered
                 : troubled ? Replies.Mood.Troubled
                 : _techFound ? Replies.Mood.Idea
@@ -1120,13 +1157,17 @@ public partial class Civilisation : MonoBehaviour
         yield return _storyInterpreter.DescribeEra(context, years, shift, events, discoveries, DescribeLands(),
             written => era = written);
         _writingAge = false;
-        if (this == null || era == null || done)
+        if (this == null || done)
+            yield break;
+        PaintSelf(year, era != null ? era.title : null);
+        if (era == null)
             yield break;
         string title = string.IsNullOrWhiteSpace(era.title) ? "A new age" : era.title.Trim();
         _journal.Add("era", title, era.story.Trim());
         Notifications.Instance.AddText(DisplayName + " : " + title + ".");
         // A chapter card: the age's title, story and how their leanings moved.
-        EraSummary.Show(DisplayName, year, title, era.story.Trim(), shift, LatestDiscoverySprite());
+        EraSummary.Show(DisplayName, year, title, era.story.Trim(), shift, LatestDiscoverySprite(),
+            () => SelfPortraits.Get(gameObject.name, year));
         Debug.Log("[Chronicle] " + DisplayName + ", year " + year + " — " + title + ": " + era.story +
                   "\nValues: " + context.values + (shift != null ? " (" + shift + ")" : ""));
     }
@@ -1536,7 +1577,7 @@ public partial class Civilisation : MonoBehaviour
         List<string> sentence = string.IsNullOrEmpty(tech.imagePhrase)
             ? new List<string>()
             : new List<string>(tech.imagePhrase.Split(' '));
-        foreach (JsonParser.Word next in WordSense.Closest(words, sentence, tech, data.TechnologyTree))
+        foreach (JsonParser.Word next in WordSense.Closest(words, sentence, tech, data.TechnologyTree, Knowledge))
         {
             if (learned.Count >= count)
                 break;
@@ -1615,6 +1656,9 @@ public partial class Civilisation : MonoBehaviour
     {
         CheckAge();
 
+        _words = _resultPanel.GetComponentsInChildren<Word>();
+        PreviewReading();
+
         // RaycastHit2D hit = Physics2D.Raycast(Input.mousePosition, Vector2.zero);
         // if (hit && hit.collider.CompareTag("Civilisation") && (hit.collider.gameObject == _openButton || hit.collider.gameObject == _panelAbstract))
         // {
@@ -1655,10 +1699,14 @@ public partial class Civilisation : MonoBehaviour
         if (tmpObject != Vector4.zero || tmpVerb != Vector4.zero || tmpSubject != Vector4.zero)
         {
             float tmpValue = _trustIndice.value * PreviewFreshness();
-            _religion.value = _currentValues.x + (tmpObject.x + tmpVerb.x) * (tmpSubject.x * (tmpValue / 100f * _valueImpact));
-            _social.value = _currentValues.y + (tmpObject.y + tmpVerb.y) * (tmpSubject.y * (tmpValue / 100f * _valueImpact));
-            _science.value = _currentValues.z + (tmpObject.z + tmpVerb.z) * (tmpSubject.z * (tmpValue / 100f * _valueImpact));
-            _conquest.value = _currentValues.w + (tmpObject.w + tmpVerb.w) * (tmpSubject.w * (tmpValue / 100f * _valueImpact));
+            // The gauges show what they will understand.
+            Vector4 meaning = tmpObject + tmpVerb;
+            if (_preview != null)
+                meaning = _preview.word.value + (_preview.card.type == Word.wordType.verb ? tmpObject : tmpVerb);
+            _religion.value = _currentValues.x + meaning.x * (tmpSubject.x * (tmpValue / 100f * _valueImpact));
+            _social.value = _currentValues.y + meaning.y * (tmpSubject.y * (tmpValue / 100f * _valueImpact));
+            _science.value = _currentValues.z + meaning.z * (tmpSubject.z * (tmpValue / 100f * _valueImpact));
+            _conquest.value = _currentValues.w + meaning.w * (tmpSubject.w * (tmpValue / 100f * _valueImpact));
             float tmpIndice = ComputeNextTrustIndice();
             if (tmpIndice > _trustIndice.value)
                 _trustIndice.colors = _aboveColors;
@@ -1697,7 +1745,6 @@ public partial class Civilisation : MonoBehaviour
             _conquest.colors = _normalColors;
             _trustIndice.colors = _normalColors;
         }
-        _words = _resultPanel.GetComponentsInChildren<Word>();
         UpdateReply();
         if (_words.Length != 3)
         {
@@ -1705,16 +1752,20 @@ public partial class Civilisation : MonoBehaviour
             return;
         }
 
-        int techIndex = FindNewTech(GetWordTechs(), out _);
+        int techIndex = FindNewTech(UnderstoodTechs(), out _);
         if (techIndex >= 0)
         {
             int turns = Mathf.FloorToInt(ComputeTurnTech(data.TechnologyTree[techIndex]));
-            _autoTechText.text = "New Tech : " + data.TechnologyTree[techIndex].name + Environment.NewLine +
-                                 "Years : " + turns;
+            // With what they will understand under it, both stand on one line.
+            _autoTechText.text = "New Tech : " + data.TechnologyTree[techIndex].name +
+                                 (_preview != null ? ", " + turns + (turns == 1 ? " year" : " years")
+                                     : Environment.NewLine + "Years : " + turns);
         }
         else
         {
             _autoTechText.text = "No new technology.";
         }
+        if (_preview != null)
+            _autoTechText.text += Environment.NewLine + "<size=62%><i>" + DescribeReading(_preview) + "</i></size>";
     }
 }

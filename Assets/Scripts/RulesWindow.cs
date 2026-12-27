@@ -28,6 +28,14 @@ public static class RulesWindow
             "A civilisation answers every sentence, in its own way. Under 60 trust, it sometimes hears one word wrong, and acts on what " +
             "it heard. And some sentences are <b>secret</b>: they make something unexpected happen, and some raise a monument " +
             "on the map. The collection, opened from the start menu or the achievements, gives a clue for each." },
+        // CivilisationMind: _mindFrom, _foreignWord. SelfPortraits.
+        { "They are what they learned",
+            "Your sentences shape how a civilisation understands the next ones. From its second discovery, a word too far from what it knows " +
+            "is taken for the nearest thing it does know: a small picture on the word shows what it will understand. You only have " +
+            "to explain a word once. What it knows best also weighs on the words it learns, so the same sentence doesn't teach the same thing to " +
+            "everyone. The <b>building</b> beside its journal is how it sees itself, the house of all it knows: the first stone comes with the first discovery, and " +
+            "each age builds on the one before. Click it to see how it grew. When the world ends, each civilisation tells its story as it sees " +
+            "it, and the clerk's mirror shows what your own words say about you." },
         { "Discoveries",
             "Each word belongs to a category. When the verb's and the object's categories together lead to something new, " +
             "the civilisation starts to research it. A discovery brings a new category, with the word of it that " +

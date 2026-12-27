@@ -105,6 +105,12 @@ public static class UiKit
         return window;
     }
 
+    /// <summary>Where the mouse, the pen or the last finger is, in pixels; far off the screen without any of them.</summary>
+    public static Vector2 PointerPosition =>
+        UnityEngine.InputSystem.Pointer.current != null
+            ? UnityEngine.InputSystem.Pointer.current.position.ReadValue()
+            : new Vector2(-10000f, -10000f);
+
     /// <summary>
     /// Draws an object above the rest of the screen and gives it the clicks there first: other objects added to
     /// the canvas later (word keepers, windows) would otherwise cover it, even where they are transparent.

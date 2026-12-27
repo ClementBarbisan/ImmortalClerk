@@ -179,6 +179,7 @@ public static class GameSummary
         UiKit.Text(column, "Text", "<i>" + Text + "</i>", 24f,
             picture != null ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.Center);
         BuildButtons(canvas);
+        ClerkMirror.Build(content);
 
         if (Achievements.EarnedThisGame.Count > 0)
         {

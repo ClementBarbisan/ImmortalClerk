@@ -5,7 +5,7 @@ for them over the network. The server runs on one Windows computer with an NVIDI
 starts and drives:
 
 - **Forge** (Stable Diffusion WebUI Forge) with the **SD-Turbo** model, for the pictures;
-- **Ollama** with **Llama 3.2 3B**, for the stories and the image descriptions.
+- **Ollama** with **Gemma 3 4B**, for the stories and the image descriptions.
 
 ```
  game (player 1) ─┐                      ┌─ Forge  127.0.0.1:7860   (pictures)
@@ -37,7 +37,7 @@ This page has four parts:
 1. Get the installer: `Server/Installer/Output/ImmortalClerkServer-Installer.zip`. To make it yourself, see
    [Building the installer](#building-the-installer).
 2. Unzip it on the server computer and double-click **`Install.bat`**. Accept the administrator prompt.
-3. Wait. The first time, it downloads Forge, Ollama and their models (about 8 GB). An interrupted download
+3. Wait. The first time, it downloads Forge, Ollama and their models (about 12 GB). An interrupted download
    resumes where it stopped. Models already on the computer aren't downloaded again: see
    [Models and graphics card](#models-and-graphics-card).
 
@@ -62,7 +62,7 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-ShareOllama` | off | Take the stories from the Ollama already running on the computer: see [Sharing Ollama](#sharing-ollama-with-other-projects). Updates remember it. |
 | `-OwnOllama` | off | Go back to the server's own Ollama. |
 | `-SharedOllamaPort N` | 11434 | The port of the shared Ollama. |
-| `-StoryModel name` | `llama3.2:3b` | Another story model from Ollama's library. With `-ShareOllama`, `gemma3:4b`. Updates keep the one in use. |
+| `-StoryModel name` | `gemma3:4b` | Another story model from Ollama's library. Updates keep the one in use, except the old default, `llama3.2:3b`: they replace it unless you name it here. |
 | `-NoSystemChanges` | off | Skip the firewall rule and the startup task. For a test install without administrator rights. |
 | `-NoStart` | off | Don't start the server at the end. |
 
@@ -87,7 +87,7 @@ Before downloading a model, the installer looks for it on the computer:
 
 The image model is stored at half its size, `sd_turbo_fp16.safetensors`, which the installer makes from the published
 `sd_turbo.safetensors`. The pictures are practically the same, with half the disk space and half the memory while
-loading. Either file is recognised.
+loading. Either file is recognised. A downloaded model is checked the same way before it is used.
 
 A copy is used only if its size and SHA-256 are right, so a damaged or different file is never taken. The
 original isn't touched.
@@ -272,7 +272,7 @@ The development settings listen on `127.0.0.1` without a key, so only this compu
 the stories from the computer's own Ollama (port 11434, `"start": false`) with `gemma3:4b`, to share one loaded model with
 another project. Ollama loads it only once if both ask for the same `context_tokens` (8192) and both leave it on the GPU.
 That Ollama must be running, with the model (`ollama pull gemma3:4b`). To use the game's own instead, remove `"port"`,
-`"start"`, `"model"` and `"context_tokens"`. To test from another machine, install
+`"start"` and `"context_tokens"`; its `ollama/` folder needs the model too. To test from another machine, install
 the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to `server_config.json`.
 
 **Tunnels need a key too.** A tunnel such as Cloudflare's reaches the server through `127.0.0.1`, so the server can't tell
@@ -433,7 +433,7 @@ file as the first argument: `python generation_server.py other.json`.
 | `ollama.folder` | `../ollama` | Ollama's folder; its models are in `models/`. |
 | `ollama.port` | 11435 | Ollama's port. Not the usual 11434, so it doesn't clash with a system-wide Ollama. |
 | `ollama.start` | true | `false`: use the Ollama already running on that port, and never start one there. |
-| `ollama.model` | `llama3.2:3b` | Story model. |
+| `ollama.model` | `gemma3:4b` | Story model. |
 | `ollama.run_on_cpu` | false | Run the stories on the processor and keep the GPU for Forge. The installer sets it from the card's memory. |
 | `ollama.keep_alive` | `30m` | How long Ollama keeps the model loaded. |
 | `ollama.context_tokens` | 2048 | The most text the story model can hold, question and answer. 4096 takes about 650 MB more. |
@@ -458,11 +458,11 @@ computer:
 | 7-Zip extractor, to unpack Forge (if 7-Zip isn't installed) | 7-zip.org |
 | Ollama for Windows | github.com/ollama/ollama |
 | SD-Turbo | huggingface.co/stabilityai/sd-turbo |
-| Llama 3.2 3B | Ollama's library, via `ollama pull` |
+| Gemma 3 4B | Ollama's library, via `ollama pull` |
 
 With `-WithComponents`, the build also copies this project's `forge/` and `ollama/` folders next to the
-installer, without Forge's outputs and caches. The result is an offline package of about 26 GB: copy the whole
-folder to the server computer and run `Install.bat`.
+installer, without Forge's outputs and caches, and downloads the story model into the package if `ollama/` doesn't have it.
+The result is an offline package: copy the whole folder to the server computer and run `Install.bat`.
 
 There's no Inno Setup, NSIS or WiX installer, because none of them is installed on the development computer.
 The PowerShell installer needs nothing beyond Windows 10 or 11.
@@ -472,6 +472,6 @@ The PowerShell installer needs nothing beyond Windows 10 or 11.
 | Component | Licence |
 | --- | --- |
 | SD-Turbo | Stability AI Non-Commercial Research Community licence. Selling the game with it needs a Stability AI membership or another model. |
-| Llama 3.2 | Llama 3.2 Community licence. |
+| Gemma 3 | Gemma terms of use. |
 | Forge | AGPL-3.0. |
 | Ollama | MIT. |

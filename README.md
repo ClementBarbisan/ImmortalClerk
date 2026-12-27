@@ -36,7 +36,7 @@ The game runs without a generation server: it uses its built-in pictures, and te
 ## Generated pictures and stories
 
 The generation server (`Server/`) runs on a Windows computer with an NVIDIA GPU. It drives Forge with SD-Turbo for the
-pictures, and Ollama with Llama 3.2 3B for the stories.
+pictures, and Ollama with Gemma 3 4B for the stories.
 
 To run it from the project, put Forge in `forge/` and Ollama in `ollama/` at the root, with their models. Neither is in
 the repository. Then, in the Unity Editor, choose **Tools › Generation Server › Start Server**, or run
@@ -68,8 +68,8 @@ and an HTTPS certificate. It needs an NVIDIA GPU with 6 GB of video memory or mo
 
    This makes `Server\Installer\Output\ImmortalClerkServer-Installer.zip`.
 2. Unzip it on the server computer, double-click **`Install.bat`** and accept the administrator prompt. It first looks for
-   the two models on the computer (SD-Turbo and Llama 3.2 3B) and copies them if they are there. It downloads the rest,
-   up to about 8 GB, and an interrupted download resumes.
+   the two models on the computer (SD-Turbo and Gemma 3 4B) and copies them if they are there. It downloads the rest,
+   up to about 12 GB, and an interrupted download resumes.
 3. Let Forge finish its own installation, which takes 10 to 20 minutes after the server starts. Follow it in
    `C:\ImmortalClerkServer\Server\logs\server.log`.
 4. Open `C:\ImmortalClerkServer\connection.txt`. It has the address, the certificate fingerprint and one key per player.

@@ -78,6 +78,46 @@ public class StoryInterpreter
         onDone(string.IsNullOrWhiteSpace(reply) || reply.Length > 160 ? null : reply);
     }
 
+    private const string SelfPrompt =
+        "You are the voice of an invented ancient people in a strategy game. The world's story is over, and your people tells " +
+        "its own, as it sees itself. You were made by your very first lesson, and you see everything since through what you know " +
+        "best; you think it is the only natural way to see the world. Answer in JSON with one field, \"story\": exactly four short " +
+        "sentences, at most 65 words in all, as \"we\". First: who you are, and what the first lesson made of you. Second: how you " +
+        "see one ordinary thing, which you are given, through what you know best. Third: how one later " +
+        "discovery was, to you, only more of the same. Fourth: how it ended, as you see it. Simple words, moving, with a little dry " +
+        "humour. Don't list your discoveries, name only those you were told, and use no quotation marks";
+
+    /// <summary>A people's own story, when the game ends; onDone receives null if there is nothing usable.</summary>
+    public IEnumerator TellSelf(Context context, List<string> lessons, List<string> ages, string fate, Action<string> onDone)
+    {
+        StringBuilder user = new StringBuilder();
+        user.Append("Your people: ").Append(context.civilisation).Append('\n');
+        user.Append("Your land: ").Append(context.land).Append('\n');
+        user.Append("Your values: ").Append(context.values).Append('\n');
+        // The first lessons made them, the last ones are who they are now.
+        List<string> told = lessons.Count > 9 ? lessons.GetRange(0, 4) : lessons;
+        user.Append("Your first lesson: the adviser told you ").Append(context.words).Append('\n');
+        user.Append("The ordinary thing: ").Append(Ordinary[_told++ % Ordinary.Length]).Append('\n');
+        user.Append("What you discovered, in order: ").Append(string.Join(", ", told));
+        if (lessons.Count > 9)
+            user.Append(", ... ").Append(string.Join(", ", lessons.GetRange(lessons.Count - 5, 5)));
+        user.Append('\n');
+        if (ages.Count > 0)
+            user.Append("Your ages: ").Append(string.Join(", ", ages.GetRange(Mathf.Max(0, ages.Count - 6), Mathf.Min(6, ages.Count))))
+                .Append('\n');
+        user.Append("How it ended: ").Append(fate).Append('\n');
+        string text = null;
+        yield return Chat(SelfPrompt, user.ToString(), RuinsFormat, "the own story of " + context.civilisation,
+            content => text = content);
+        string story = text != null ? ReadField(text, "story")?.Trim() : null;
+        onDone(string.IsNullOrWhiteSpace(story) || story.Length < 40 || story.Length > 700 ? null : story);
+    }
+
+    /// <summary>Each people tells of another one.</summary>
+    private static readonly string[] Ordinary =
+        { "rain", "a birth", "bread", "a stranger at the door", "the night", "an old dog", "a closed door", "the wind" };
+    private static int _told = new System.Random().Next(100);
+
     private const string RuinsPrompt =
         "You are the storyteller of an invented ancient people in a light-hearted strategy game. Your people just found " +
         "the ruins of an older civilisation, and explains them through its own values: it sees itself in them, and is " +

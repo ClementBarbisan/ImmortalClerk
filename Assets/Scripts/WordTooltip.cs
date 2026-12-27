@@ -113,7 +113,7 @@ public class WordTooltip : MonoBehaviour, IPointerEnterHandler, IPointerExitHand
     {
         RectTransform rect = (RectTransform)_box.transform;
         RectTransform canvas = (RectTransform)rect.parent;
-        RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, Input.mousePosition, null, out Vector2 local);
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(canvas, UiKit.PointerPosition, null, out Vector2 local);
         Vector2 size = rect.rect.size;
         Rect bounds = canvas.rect;
         Vector2 position = local + new Vector2(18f, -18f);
