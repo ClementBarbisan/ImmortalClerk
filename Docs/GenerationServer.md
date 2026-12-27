@@ -297,9 +297,13 @@ one or the other on a given computer.
 
 ### Which pictures the game asks for
 
-The pictures of the first technologies (general, farming, written, oral) and of their words are the same for every
-people. They ship with the game, in `Assets/Resources/SharedPictures/Techs` and `Words`, and are never asked of the
-server. Everything discovered later is painted by the server; its card shows a turning wreath until it arrives.
+Each people paints in the manner of a real civilisation (Maya, Inca, Egyptian...: `Assets/Scripts/ArtCultures.cs`). The
+pictures of the first technologies (general, farming, written, oral) and of their words ship with the game in every
+manner, in `Assets/Resources/SharedPictures/Cultures`, and are never asked of the server. Everything discovered later is
+painted by the server, in the people's own manner; its card shows a turning wreath until it arrives.
+
+`Assets/Resources/SharedPictures/Techs` and `Words` hold the plain versions, shown when a manner has no picture. The rest
+of this section is about them.
 
 After changing the pictures' style, untick **Use Built In Pictures** on the Civilisation prefab's image generator
 and play once: the server paints them again in the player's `TechImages/_start` and `_words` folders. To ship the

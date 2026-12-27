@@ -35,6 +35,8 @@ public class JsonParser : MonoBehaviour
         /// <summary>How much the sentences that taught it new words spoke for religion, social life, science and
         /// conquest, the latest ones most: the style of the civilisation's window (see SentenceLook).</summary>
         public Vector4 wordStyle;
+        /// <summary>The real civilisation whose art it paints in (ArtCultures id).</summary>
+        public string artCulture;
         /// <summary>This civilisation's journal: its founding, the sentences it heard, its research and discoveries.</summary>
         public List<JournalEntry> journal;
         /// <summary>The civilisation's name, invented when it's founded (its object is only numbered).</summary>

@@ -245,7 +245,7 @@ public partial class Civilisation : MonoBehaviour
     /// </summary>
     public Sprite GetTechSprite(string techName)
     {
-        return TryGetOwnTechSprite(techName, out Sprite sprite) ? sprite : TechImageLibrary.GetStartSprite(techName);
+        return TryGetOwnTechSprite(techName, out Sprite sprite) ? sprite : StartTech(techName);
     }
 
     /// <summary>
@@ -254,15 +254,27 @@ public partial class Civilisation : MonoBehaviour
     /// </summary>
     public Sprite GetWordSprite(string wordName)
     {
-        return TryGetOwnWordSprite(wordName, out Sprite sprite) ? sprite : TechImageLibrary.GetWordSprite(wordName);
+        return TryGetOwnWordSprite(wordName, out Sprite sprite) ? sprite : StartWord(wordName);
+    }
+
+    /// <summary>The picture of a first word or technology in this people's art, else the shared one.</summary>
+    private Sprite StartWord(string wordName)
+    {
+        Sprite sprite = ArtCultures.Word(data.artCulture, wordName);
+        return sprite != null ? sprite : TechImageLibrary.GetWordSprite(wordName);
+    }
+
+    private Sprite StartTech(string techName)
+    {
+        Sprite sprite = ArtCultures.Tech(data.artCulture, techName);
+        return sprite != null ? sprite : TechImageLibrary.GetStartSprite(techName);
     }
 
     /// <summary>Shows a technology's picture in a card, with a loading icon until it is made.</summary>
     public void ShowTech(Image image, string techName)
     {
         PictureSlot.Show(image,
-            () => TryGetOwnTechSprite(techName, out Sprite own) ? own : TechImageLibrary.GetStartPicture(techName),
-            () => TechImageLibrary.GetStartSprite(techName),
+            () => GetTechSprite(techName), null,
             TechImageGenerator.ImagePath(gameObject.name, techName), PendingPictures.StartKey(techName));
     }
 
@@ -270,8 +282,7 @@ public partial class Civilisation : MonoBehaviour
     public void ShowWord(Image image, string wordName)
     {
         PictureSlot.Show(image,
-            () => TryGetOwnWordSprite(wordName, out Sprite own) ? own : TechImageLibrary.GetWordPicture(wordName),
-            () => TechImageLibrary.GetWordSprite(wordName),
+            () => GetWordSprite(wordName), null,
             WordImagePath(wordName), PendingPictures.WordKey(wordName));
     }
 
@@ -674,7 +685,7 @@ public partial class Civilisation : MonoBehaviour
         });
 
         string path = TechImageGenerator.ImagePath(context.folder, techName);
-        yield return _imageGenerator.Generate(techName, prompt, parentImages, path, texture =>
+        yield return _imageGenerator.Generate(techName, ArtCultures.Dress(data.artCulture, prompt), parentImages, path, texture =>
         {
             Sprite sprite = TechImageLibrary.ToSprite(texture);
             if (this != null)
@@ -1268,7 +1279,8 @@ public partial class Civilisation : MonoBehaviour
                 ? _imageGenerator.BuildScenePrompt(scene, style)
                 : _imageGenerator.BuildCivWordPrompt(wordName, techName, style);
         }
-        yield return _imageGenerator.Generate(wordName + " of " + context.civilisation, prompt, images,
+        yield return _imageGenerator.Generate(wordName + " of " + context.civilisation,
+            ArtCultures.Dress(data.artCulture, prompt), images,
             path, texture =>
             {
                 if (this != null)

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
@@ -24,6 +25,7 @@ public class CivilisationSpawner : MonoBehaviour
         // A saved game keeps its world's shape, whatever the window is now.
         GameSave.State saved = GameSave.Loaded;
         map.savedAspect = saved != null ? saved.aspect : 0f;
+        map.enoughLand = saved == null || saved.enoughLand;
         map.Generate();
         Planet planet = Planet.Show(map);
         // The lands each civilisation holds, shown over the map.
@@ -41,6 +43,13 @@ public class CivilisationSpawner : MonoBehaviour
         // The first peoples are the same for a seed, with or without the one more.
         Random.InitState(seed + 1);
 
+        // Its own dice: the names a seed gives stay the same.
+        System.Random arts = new System.Random(seed);
+        HashSet<string> taken = new HashSet<string>();
+        if (saved != null)
+            foreach (var people in saved.peoples)
+                if (!string.IsNullOrEmpty(people.data.artCulture))
+                    taken.Add(people.data.artCulture);
         for (int i = 0; i < count; i++)
         {
             GameSave.Next = saved?.peoples.Find(x => x.name == i.ToString());
@@ -57,7 +66,12 @@ public class CivilisationSpawner : MonoBehaviour
             // Named now, from the seed (a civilisation loaded from a save keeps its name).
             if (string.IsNullOrEmpty(civ.data.civName))
                 civ.data.civName = CivilisationNames.Generate();
-            Debug.Log("[Map] Civilisation " + civ.name + " settles in " + map.BiomeAt(spots[i]) + ".");
+            // Games saved before get theirs now.
+            if (ArtCultures.Find(civ.data.artCulture) == null)
+                civ.data.artCulture = ArtCultures.Choose(map.BiomeAt(spots[i]), taken, arts);
+            taken.Add(civ.data.artCulture);
+            Debug.Log("[Map] Civilisation " + civ.name + " settles in " + map.BiomeAt(spots[i]) + " and paints like the " +
+                      civ.data.artCulture + " art.");
         }
         planet.LookAt(spots);
         // The rest of the game isn't bound to the seed.

@@ -23,15 +23,25 @@ public class BiomeMap : MonoBehaviour
     public int seed = 0;
     [Tooltip("Width of the map texture in pixels; its height follows the background's shape.")]
     [Range(64, 1024)] public int resolution = 384;
-    [Tooltip("Share of the map under water, roughly.")]
+    [Tooltip("The height of the sea; how much land there is comes from landShare.")]
     [Range(0.2f, 0.7f)] public float seaLevel = 0.4f;
     [Tooltip("How many regions fit across the map: higher gives smaller, more varied lands.")]
     [Range(1f, 8f)] public float scale = 3f;
     [Tooltip("How strongly the edges of the map sink into the sea, so the land forms a continent.")]
     [Range(0f, 1f)] public float edgeOcean = 0.6f;
 
+    [Tooltip("Share of the map that is land in a new world, whatever its seed; it varies a little around it.")]
+    [Range(0.15f, 0.5f)] public float landShare = 0.38f;
+    [Tooltip("Islands smaller than this share of the map sink into the sea.")]
+    [Range(0f, 0.05f)] public float smallestIsland = 0.013f;
+    [Tooltip("Share of the map each people should have for itself on the land it begins on.")]
+    [Range(0f, 0.1f)] public float roomToBegin = 0.04f;
+
     private Biome[,] _biomes;
     private float[,] _elevation;
+    /// <summary>The number of the land each point is on (0 at sea), and the size of each land in points.</summary>
+    private int[,] _landOf;
+    private readonly List<int> _landSizes = new List<int>();
     private int _width;
     private int _height;
     private Texture2D _texture;
@@ -58,6 +68,11 @@ public class BiomeMap : MonoBehaviour
 
     /// <summary>The Aspect of a saved world, or 0 for the window's.</summary>
     [System.NonSerialized] public float savedAspect;
+
+    /// <summary>
+    /// False for the games saved before every world had enough land: they keep the map they were begun on.
+    /// </summary>
+    [System.NonSerialized] public bool enoughLand = true;
 
     /// <summary>Makes a new world and shows it on this object (a RawImage is added if it has none).</summary>
     public void Generate()
@@ -101,6 +116,8 @@ public class BiomeMap : MonoBehaviour
         Normalise(moisture);
         Normalise(heatNoise);
 
+        // How far each point is from the sinking edges: 0 on the map's edge, 1 well inside.
+        float[,] inside = new float[_width, _height];
         for (int y = 0; y < _height; y++)
         {
             for (int x = 0; x < _width; x++)
@@ -109,8 +126,19 @@ public class BiomeMap : MonoBehaviour
                 float v = (y + 0.5f) / _height;
                 // Sink the edges so the land forms a continent with seas around it.
                 float edge = Mathf.Min(Mathf.Min(u, 1f - u) * aspect, Mathf.Min(v, 1f - v)) * 2f;
-                float e = _elevation[x, y] - edgeOcean * 0.45f * (1f - Mathf.SmoothStep(0f, 0.4f, edge));
-                _elevation[x, y] = e;
+                inside[x, y] = Mathf.SmoothStep(0f, 1f, edge / 0.4f);
+                _elevation[x, y] -= edgeOcean * 0.45f * (1f - Mathf.SmoothStep(0f, 0.4f, edge));
+            }
+        }
+        if (enoughLand)
+            RaiseLand(inside, landShare + 0.06f * ((float)random.NextDouble() - 0.5f));
+
+        for (int y = 0; y < _height; y++)
+        {
+            for (int x = 0; x < _width; x++)
+            {
+                float v = (y + 0.5f) / _height;
+                float e = _elevation[x, y];
                 // North (top) is cold, south (bottom) is hot, with some noise; height cools the land.
                 float land = Mathf.Max(0f, e - seaLevel) / Mathf.Max(0.01f, 1f - seaLevel);
                 float heat = Mathf.Clamp01((1f - v) * 0.85f + (heatNoise[x, y] - 0.5f) * 0.4f + 0.18f - land * 0.35f);
@@ -118,7 +146,115 @@ public class BiomeMap : MonoBehaviour
             }
         }
 
+        FindLands();
         Paint();
+    }
+
+    /// <summary>
+    /// Raises (or lowers) the world until the wanted share of it is land, not counting the smallest islands, which
+    /// sink. The edges stay at sea, and the mountains don't get higher.
+    /// </summary>
+    private void RaiseLand(float[,] inside, float wanted)
+    {
+        float[,] before = _elevation;
+        int points = _width * _height;
+        float smallest = smallestIsland * points;
+        float low = -0.6f, high = 0.6f;
+        for (int step = 0; step < 10; step++)
+        {
+            float raise = (low + high) / 2f;
+            _elevation = new float[_width, _height];
+            for (int x = 0; x < _width; x++)
+                for (int y = 0; y < _height; y++)
+                    _elevation[x, y] = before[x, y] + raise * inside[x, y];
+            FindLands();
+            int land = 0;
+            foreach (int size in _landSizes)
+                if (size >= smallest)
+                    land += size;
+            if (land < wanted * points)
+                low = raise;
+            else
+                high = raise;
+        }
+
+        float oldTop = seaLevel, newTop = seaLevel;
+        for (int x = 0; x < _width; x++)
+        {
+            for (int y = 0; y < _height; y++)
+            {
+                oldTop = Mathf.Max(oldTop, before[x, y]);
+                newTop = Mathf.Max(newTop, _elevation[x, y]);
+            }
+        }
+        float flatten = Mathf.Min(1f, (oldTop - seaLevel) / Mathf.Max(0.01f, newTop - seaLevel));
+        for (int x = 0; x < _width; x++)
+        {
+            for (int y = 0; y < _height; y++)
+            {
+                int land = _landOf[x, y];
+                if (land == 0)
+                    continue;
+                float above = _elevation[x, y] - seaLevel;
+                // A sunken island leaves shallow water.
+                _elevation[x, y] = seaLevel + (_landSizes[land] < smallest ? -0.01f - above * 0.2f : above * flatten);
+            }
+        }
+    }
+
+    /// <summary>Tells the separate lands of the world from each other, and measures them.</summary>
+    private void FindLands()
+    {
+        _landOf = new int[_width, _height];
+        _landSizes.Clear();
+        _landSizes.Add(0);
+        Stack<int> next = new Stack<int>();
+        for (int start = 0; start < _width * _height; start++)
+        {
+            int land = _landSizes.Count, size = 0;
+            Reach(start % _width, start / _width, land, next);
+            if (next.Count == 0)
+                continue;
+            while (next.Count > 0)
+            {
+                int at = next.Pop(), x = at % _width, y = at / _width;
+                size++;
+                Reach(x - 1, y, land, next);
+                Reach(x + 1, y, land, next);
+                Reach(x, y - 1, land, next);
+                Reach(x, y + 1, land, next);
+            }
+            _landSizes.Add(size);
+        }
+    }
+
+    private void Reach(int x, int y, int land, Stack<int> next)
+    {
+        if (x < 0 || y < 0 || x >= _width || y >= _height || _landOf[x, y] != 0 || _elevation[x, y] < seaLevel)
+            return;
+        _landOf[x, y] = land;
+        next.Push(y * _width + x);
+    }
+
+    /// <summary>The number of the land at a place of the map, 0 at sea.</summary>
+    private int LandAt(Vector2 position)
+    {
+        return _landOf[Mathf.Clamp(Mathf.FloorToInt(position.x * _width), 0, _width - 1),
+                       Mathf.Clamp(Mathf.FloorToInt(position.y * _height), 0, _height - 1)];
+    }
+
+    /// <summary>
+    /// How cramped a people would be at a place, from 0 to 1: the land there, shared with those already on it,
+    /// against the room each should have.
+    /// </summary>
+    private float Cramped(Vector2 position, List<Vector2> others)
+    {
+        int land = LandAt(position), sharing = 1;
+        foreach (Vector2 other in others)
+            if (LandAt(other) == land)
+                sharing++;
+        float room = (float)_landSizes[land] / (_width * _height) / sharing;
+        return Mathf.Clamp01(1f - room / Mathf.Max(0.001f, roomToBegin));
     }
 
     /// <summary>A copy of the painted map, which outlives it.</summary>
@@ -338,7 +474,7 @@ public class BiomeMap : MonoBehaviour
                 if (nearest < minDistance)
                     score -= 1f;
                 if (goodLand)
-                    score -= Hardship(candidate, aspect) + 2f * Mathf.Max(0f, minDistance * 1.6f - nearest);
+                    score -= Hardship(candidate, aspect) + 1.5f * Cramped(candidate, spots) + 2f * Mathf.Max(0f, minDistance * 1.6f - nearest);
                 if (score > bestScore)
                 {
                     bestScore = score;

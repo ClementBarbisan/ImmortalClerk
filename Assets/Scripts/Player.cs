@@ -177,6 +177,7 @@ public class Player : MonoBehaviour
             year = turn,
             seed = Seed,
             aspect = BiomeMap.Instance.Aspect,
+            enoughLand = BiomeMap.Instance.enoughLand,
             player = data
         };
         List<Civilisation> civs = new List<Civilisation>(_civilisations);

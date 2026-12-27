@@ -27,6 +27,8 @@ public static class GameSave
         public int seed;
         /// <summary>The map's width over its height: with the seed, it makes the same world in any window.</summary>
         public float aspect;
+        /// <summary>True in the games begun since every world has enough land (BiomeMap): older ones keep their map.</summary>
+        public bool enoughLand;
         public JsonParser.Data player;
         public List<People> peoples = new List<People>();
         /// <summary>Who holds each land: the index in peoples, or -1.</summary>

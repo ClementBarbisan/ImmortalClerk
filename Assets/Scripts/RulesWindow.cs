@@ -21,7 +21,8 @@ public static class RulesWindow
         { "The style of new words",
             "When a sentence of yours teaches a civilisation a new word, its window takes the style of that sentence: gold for " +
             "religion, terracotta for social life, blue for science, stone and dark red for conquest, or a mix of two. Emblems and " +
-            "ornaments come with more discoveries, so each civilisation ends up with a style of its own." },
+            "ornaments come with more discoveries, so each civilisation ends up with a style of its own. Their pictures are painted " +
+            "in the manner of real civilisations: Maya, Inca, Egyptian, Greek, Indian, Chinese, Japanese, Persian, Celtic or West African." },
         // CivilisationTalk: _mishearUnder. Secrets.
         { "What they answer",
             "A civilisation answers every sentence, in its own way. Under 60 trust, it sometimes hears one word wrong, and acts on what " +
