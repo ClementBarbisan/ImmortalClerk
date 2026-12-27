@@ -2,7 +2,7 @@ using UnityEngine;
 
 /// <summary>
 /// Keeps a UI element (with its children) fully inside its canvas: when it is placed and whenever
-/// the screen size changes. Also places elements at random points where they fit entirely.
+/// the screen size changes.
 /// </summary>
 [RequireComponent(typeof(RectTransform))]
 public class KeepOnScreen : MonoBehaviour
@@ -48,46 +48,13 @@ public class KeepOnScreen : MonoBehaviour
         Clamp((RectTransform)transform, marginPixels);
     }
 
-    /// <summary>
-    /// Moves target to a random point of its canvas, between min and max (0..1 of the canvas width and height),
-    /// where it and its children fit entirely, then adds a KeepOnScreen to it.
-    /// </summary>
-    public static void PlaceRandomly(RectTransform target, Vector2 min, Vector2 max, float marginPixels = 8f)
+    /// <summary>For what the planet places (OnPlanet): it may leave the screen, and the theme still doesn't move it.</summary>
+    public static void Leave(GameObject target)
     {
-        Rect canvas = CanvasWorldRect(target);
-        Rect bounds = WorldBounds(target);
-        Vector2 pivot = target.position;
-        float margin = Margin(target, marginPixels);
-        // Distance from the target's pivot to each side of what it draws.
-        float left = pivot.x - bounds.xMin + margin;
-        float right = bounds.xMax - pivot.x + margin;
-        float bottom = pivot.y - bounds.yMin + margin;
-        float top = bounds.yMax - pivot.y + margin;
-
-        float xMin = Mathf.Max(canvas.xMin + left, canvas.xMin + min.x * canvas.width);
-        float xMax = Mathf.Min(canvas.xMax - right, canvas.xMin + max.x * canvas.width);
-        float yMin = Mathf.Max(canvas.yMin + bottom, canvas.yMin + min.y * canvas.height);
-        float yMax = Mathf.Min(canvas.yMax - top, canvas.yMin + max.y * canvas.height);
-        float x = xMin <= xMax ? Random.Range(xMin, xMax) : canvas.center.x;
-        float y = yMin <= yMax ? Random.Range(yMin, yMax) : canvas.center.y;
-        target.position = new Vector3(x, y, target.position.z);
-
         KeepOnScreen keep = target.GetComponent<KeepOnScreen>();
         if (keep == null)
-            keep = target.gameObject.AddComponent<KeepOnScreen>();
-        keep.marginPixels = marginPixels;
-        Clamp(target, marginPixels);
-    }
-
-    /// <summary>Moves target to a world position, then keeps it and its children inside its canvas.</summary>
-    public static void PlaceAt(RectTransform target, Vector3 worldPosition, float marginPixels = 8f)
-    {
-        target.position = new Vector3(worldPosition.x, worldPosition.y, target.position.z);
-        KeepOnScreen keep = target.GetComponent<KeepOnScreen>();
-        if (keep == null)
-            keep = target.gameObject.AddComponent<KeepOnScreen>();
-        keep.marginPixels = marginPixels;
-        Clamp(target, marginPixels);
+            keep = target.AddComponent<KeepOnScreen>();
+        keep.enabled = false;
     }
 
     /// <summary>Shifts target so that it and its children are inside its canvas.</summary>

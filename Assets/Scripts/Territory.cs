@@ -22,6 +22,10 @@ public partial class Territory : MonoBehaviour
     [Range(8, 64)] public int landsAcross = 28;
     [Tooltip("Radius of a civilisation's first lands, as a share of the map's height.")]
     [Range(0.02f, 0.3f)] public float startRadius = 0.09f;
+    [Tooltip("Each civilisation starts with at least this many lands, when there are enough around its city.")]
+    [Range(1, 30)] public int firstLands = 10;
+    [Tooltip("How far from its city a civilisation's first lands can be, as a share of the map's height.")]
+    [Range(0.02f, 0.6f)] public float firstLandsWithin = 0.25f;
     [Tooltip("Years between two turns of the borders.")]
     [Min(1)] public int yearsPerTurn = 10;
     [Tooltip("A leaning from this value on is high and acts on the borders.")]
@@ -64,7 +68,6 @@ public partial class Territory : MonoBehaviour
     private readonly List<Civilisation> _civs = new List<Civilisation>();
     private int _lastTurnYear = -1;
     private Texture2D _texture;
-    private RawImage _overlay;
     private BiomeMap _map;
     /// <summary>Time left in each land's flash after it changed hands.</summary>
     private float[] _flash;
@@ -170,9 +173,7 @@ public partial class Territory : MonoBehaviour
         // Each land near a city goes to the nearest one; the city's own land always does.
         foreach (Civilisation civ in _civs)
         {
-            // Its name where it will stay, clear of the screen's frame: its city is there.
-            KeepOnScreen.Clamp((RectTransform)civ.OpenButton.transform, 8f);
-            Vector2 city = civ.data.city != Vector2.zero ? civ.data.city : _map.MapPoint(civ.OpenButton.transform.position);
+            Vector2 city = Planet.PlaceOf(civ);
             int capital = CellAt(city);
             _cityAt[civ] = city;
             _capital[civ] = capital;
@@ -197,6 +198,11 @@ public partial class Territory : MonoBehaviour
         }
         foreach (Civilisation civ in _civs)
             _owner[_capital[civ]] = civ;
+        if (GameSave.Loaded == null)
+            ShareFirstLands(aspect);
+        // Kept in the save, so that the city is found again where it was founded.
+        foreach (Civilisation civ in _civs)
+            civ.data.city = _cityAt[civ];
         Restore(GameSave.Loaded);
         StartHabitat(GameSave.Loaded);
         StartRuins(GameSave.Loaded);
@@ -206,6 +212,51 @@ public partial class Territory : MonoBehaviour
         Paint();
         foreach (Civilisation civ in _civs)
             Debug.Log("[Lands] " + civ.DisplayName + " starts with " + LandsOf(civ) + " lands.");
+    }
+
+    /// <summary>
+    /// Each civilisation in turn takes one more free land next to its own, near its city and good to live in, until
+    /// all have enough to begin with. When none is left, the nearest across a strait will do.
+    /// </summary>
+    private void ShareFirstLands(float aspect)
+    {
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            foreach (Civilisation civ in _civs)
+            {
+                if (LandsOf(civ) >= firstLands)
+                    continue;
+                int best = -1;
+                float bestScore = float.MaxValue;
+                for (int i = 0; i < _owner.Length; i++)
+                {
+                    if (!_isLand[i] || _owner[i] != null)
+                        continue;
+                    float distance = Distance(i, _capital[civ], aspect);
+                    float score = distance - 0.002f * StartsAt(BiomeOf(i)) + (NextTo(i, civ) ? 0f : 1f);
+                    if (distance > firstLandsWithin || score >= bestScore)
+                        continue;
+                    bestScore = score;
+                    best = i;
+                }
+                if (best < 0)
+                    continue;
+                _owner[best] = civ;
+                grew = true;
+            }
+        }
+    }
+
+    /// <summary>True if a civilisation holds one of the eight lands around this one.</summary>
+    private bool NextTo(int cell, Civilisation civ)
+    {
+        int x = cell % _cols, y = cell / _cols;
+        for (int ny = Mathf.Max(0, y - 1); ny <= Mathf.Min(_rows - 1, y + 1); ny++)
+            for (int nx = Mathf.Max(0, x - 1); nx <= Mathf.Min(_cols - 1, x + 1); nx++)
+                if (_owner[Index(nx, ny)] == civ)
+                    return true;
+        return false;
     }
 
     /// <summary>Writes who holds each land.</summary>
@@ -242,21 +293,10 @@ public partial class Territory : MonoBehaviour
     {
         _texture = new Texture2D(_cols * PixelsPerLand, _rows * PixelsPerLand, TextureFormat.RGBA32, false)
         {
-            filterMode = FilterMode.Point,
+            filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp
         };
-        // Named "Art Nouveau ..." so the theme leaves it where it is.
-        GameObject go = new GameObject("Art Nouveau lands", typeof(RectTransform), typeof(RawImage));
-        RectTransform overlay = (RectTransform)go.transform;
-        overlay.SetParent(transform, false);
-        overlay.anchorMin = Vector2.zero;
-        overlay.anchorMax = Vector2.one;
-        overlay.offsetMin = Vector2.zero;
-        overlay.offsetMax = Vector2.zero;
-        overlay.SetAsFirstSibling();
-        _overlay = go.GetComponent<RawImage>();
-        _overlay.texture = _texture;
-        _overlay.raycastTarget = false;
+        Planet.Instance.Cover("lands", _texture);
     }
 
     /// <summary>Texture pixels per land, enough for smooth, winding borders.</summary>
@@ -575,6 +615,29 @@ public partial class Territory : MonoBehaviour
             Debug.Log("[Lands] " + civ.DisplayName + (conquest ? " conquers" : " converts") + " a free land (" +
                       _map.BiomeAt(Centre(target % _cols, target / _cols)) + ").");
         return true;
+    }
+
+    /// <summary>Settles up to that many free lands next to a people's own. Returns how many.</summary>
+    public int Settle(Civilisation civ, int count)
+    {
+        if (_owner == null)
+            return 0;
+        int settled = 0;
+        for (; settled < count; settled++)
+        {
+            List<int> free = new List<int>();
+            for (int i = 0; i < _owner.Length; i++)
+                if (_isLand[i] && _owner[i] == null && Borders(i, civ))
+                    free.Add(i);
+            if (free.Count == 0)
+                break;
+            int cell = free[Random.Range(0, free.Count)];
+            _owner[cell] = civ;
+            Flash(cell);
+        }
+        if (settled > 0)
+            Paint();
+        return settled;
     }
 
     /// <summary>

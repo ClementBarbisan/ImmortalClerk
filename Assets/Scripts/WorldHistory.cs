@@ -77,7 +77,7 @@ public static class WorldHistory
             {
                 name = civ.DisplayName,
                 colour = Territory.Instance.ColourOf(civ),
-                place = BiomeMap.Instance.MapPoint(civ.OpenButton.transform.position),
+                place = Planet.PlaceOf(civ),
                 done = civ.done,
                 fate = Fate(civ, sorted)
             };

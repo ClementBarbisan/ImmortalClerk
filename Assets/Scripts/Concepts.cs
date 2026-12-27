@@ -149,10 +149,11 @@ public static class Concepts
         return known;
     }
 
-    public static Nature Sum(List<Concept> concepts)
+    /// <summary>What ideas (and laws) do to a people, all added up.</summary>
+    public static Nature Sum(IEnumerable<Nature> natures)
     {
         Nature sum = new Nature();
-        foreach (Concept c in concepts)
+        foreach (Nature c in natures)
         {
             sum.war += c.war;
             sum.friendship += c.friendship;

@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// technologies it researched and why they followed from what it knew, its discoveries with the chronicler's
 /// stories, the words it learned, and why it turned away. The entries are kept in the civilisation's data,
 /// so they are saved with it. In its window, a small box shows the latest entry and opens the journal, or the
-/// people's relations (RelationsWindow).
+/// people's relations (RelationsWindow) or laws (LawsWindow).
 /// </summary>
 public class CivilisationJournal : MonoBehaviour
 {
@@ -72,16 +72,23 @@ public class CivilisationJournal : MonoBehaviour
     {
         if (_civ == null)
             return;
-        if (_latestText != null)
-        {
-            JsonParser.JournalEntry latest = Entries.Count > 0 ? Entries[Entries.Count - 1] : null;
-            _latestText.text = latest == null ? "<i>Nothing written yet.</i>"
-                : "<b>Year " + latest.year + "</b>  " + latest.title;
-        }
+        ShowLatest();
         if (_relics != null)
             _relics.SetActive(_civ.data.relics != null && _civ.data.relics.Count > 0);
         if (_window != null && _window.activeSelf)
             BuildEntries();
+    }
+
+    /// <summary>The box in their window: how many they are, and the latest entry.</summary>
+    public void ShowLatest()
+    {
+        if (_latestText == null)
+            return;
+        JsonParser.JournalEntry latest = Entries.Count > 0 ? Entries[Entries.Count - 1] : null;
+        string text = (_civ.done ? "" : _civ.DescribePeople() + "\n") +
+                      (latest == null ? "<i>Nothing written yet.</i>" : "<b>Year " + latest.year + "</b>  " + latest.title);
+        if (_latestText.text != text)
+            _latestText.text = text;
     }
 
     public void Open()
@@ -107,10 +114,7 @@ public class CivilisationJournal : MonoBehaviour
     /// <summary>The founding is described once the map is there (the civilisation is placed after it starts).</summary>
     private string FoundingText()
     {
-        Vector3 position = _civ.OpenButton.transform.position;
-        Vector2 point = BiomeMap.Instance != null && BiomeMap.Instance.Ready
-            ? BiomeMap.Instance.MapPoint(position)
-            : new Vector2(Mathf.Clamp01(position.x / Screen.width), Mathf.Clamp01(position.y / Screen.height));
+        Vector2 point = Planet.PlaceOf(_civ);
         List<string> roots = new List<string>();
         foreach (JsonParser.Technos tech in _civ.data.TechnologyTree)
             if (tech.dependances.Count == 0)
@@ -198,10 +202,13 @@ public class CivilisationJournal : MonoBehaviour
 
         // Side by side, sharing the box's width.
         Button read = UiKit.MakeButton(boxRect, "Read", 15f, Open);
-        Stretch((RectTransform)read.transform, new Vector2(0f, 0f), new Vector2(0.5f, 0f), new Vector2(30f, 20f),
-            new Vector2(-4f, 52f));
+        Stretch((RectTransform)read.transform, new Vector2(0f, 0f), new Vector2(0.31f, 0f), new Vector2(30f, 20f),
+            new Vector2(-3f, 52f));
         Button relations = UiKit.MakeButton(boxRect, "Relations", 15f, _civ.OpenRelations);
-        Stretch((RectTransform)relations.transform, new Vector2(0.5f, 0f), new Vector2(1f, 0f), new Vector2(4f, 20f),
+        Stretch((RectTransform)relations.transform, new Vector2(0.31f, 0f), new Vector2(0.69f, 0f), new Vector2(3f, 20f),
+            new Vector2(-3f, 52f));
+        Button laws = UiKit.MakeButton(boxRect, "Laws", 15f, _civ.OpenLaws);
+        Stretch((RectTransform)laws.transform, new Vector2(0.69f, 0f), new Vector2(1f, 0f), new Vector2(3f, 20f),
             new Vector2(-30f, 52f));
         // Above them, once they found something in old ruins.
         Button relics = UiKit.MakeButton(boxRect, "Relics", 15f, _civ.OpenRelics);

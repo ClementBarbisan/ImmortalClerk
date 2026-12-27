@@ -12,11 +12,16 @@ public static class RulesWindow
         { "Your part",
             "You are the immortal clerk. You never rule the civilisations of the world: you speak to them, and your words " +
             "shape what they believe, discover and become. The years pass by themselves; the buttons at the bottom right " +
-            "stop the years or hurry them." },
+            "stop the years or hurry them. The world is a planet: drag it to turn it, and use the wheel to come closer." },
         { "Speaking",
             "Click a civilisation's name on the map to visit it. Choose a subject, a verb and an object, then Submit. Each word " +
             "leans towards religion, social life, science or conquest, and moves the civilisation that way. A word they have " +
             "heard too often lately moves them less." },
+        // SentenceLook.
+        { "The style of new words",
+            "When a sentence of yours teaches a civilisation a new word, its window takes the style of that sentence: gold for " +
+            "religion, terracotta for social life, blue for science, stone and dark red for conquest, or a mix of two. Emblems and " +
+            "ornaments come with more discoveries, so each civilisation ends up with a style of its own." },
         // CivilisationTalk: _mishearUnder. Secrets.
         { "What they answer",
             "A civilisation answers every sentence, in its own way. Under 60 trust, it sometimes hears one word wrong, and acts on what " +
@@ -24,7 +29,8 @@ public static class RulesWindow
             "on the map. The collection, opened from the start menu or the achievements, gives a clue for each." },
         { "Discoveries",
             "Each word belongs to a category. When the verb's and the object's categories together lead to something new, " +
-            "the civilisation starts to research it. A discovery brings a new category and its words, and a second word " +
+            "the civilisation starts to research it. A discovery brings a new category, with the word of it that " +
+            "fits your sentence best: \"sing gods\" leads to music by its hymns, others by its drums. They learn a second one " +
             "if they trusted you above 50 when the research began. The Tree shows what is within reach; a hint costs a " +
             "little trust." },
         { "Ideas",
@@ -40,12 +46,25 @@ public static class RulesWindow
         { "Trust",
             "The more trust, the more your words move them. It is high when the four leanings are balanced, and it grows when " +
             "you answer their wishes. It drops when you go against what they are, leave a wish unanswered, or don't speak " +
-            "to them for 45 years: it then fades a little each year, until you speak again. Under 10 they no longer listen; near 0 they turn away for good." },
+            "to them for 45 years: it then fades, faster each year, until you speak again. A sentence gives back half of what silence took, and the rest returns slowly. Under 10 they no longer listen. If it is only because of your silence, a sentence can still win them back; otherwise their door stays closed until they forgive you. Near 0 they turn away for good." },
         { "Wishes and disasters",
             "A civilisation sometimes asks for something: answer with a sentence using the right kind of words, and they will trust " +
             "you more and learn an extra word. Droughts, plagues and other disasters strike too: the right discovery " +
             "protects them. They follow the state of the land: a healthy one brings rich harvests, a worn one brings droughts, sickness " +
             "and above all famine, more often and harder. Once the land is dead, nothing protects from famine." },
+        // Population.cs.
+        { "The people",
+            "The number under each city is how many people live there: green when they are more each year, red when they are fewer. They " +
+            "prosper on a healthy land, with a strong social life, allies, and what feeds and heals them: herding, irrigation, cooking, medicine, trade, biology. " +
+            "War, famine, plague and long journeys cost lives. More lands and more discoveries make room for more people, and a land that changes hands takes " +
+            "its people with it." },
+        // Laws.cs, CivilisationLaws.cs: _crowded, _votesFrom, _lawOutlives, _yearsPerTrouble.
+        { "Laws",
+            "What a civilisation goes through can call for a law: too many people on a little land, hunger, war, a plague, empty houses, or a leaning " +
+            "above 60. Say the right word then, and your sentence becomes a law. On a crowded land, <b>death</b> makes them execute their criminals, or limit the births, " +
+            "depending on the verb; other words send settlers away, or build higher. A law changes their births, their wars, their research or their land for as long as it lasts, " +
+            "and is forgotten about 40 years after its reason is gone. The same words with <b>none</b> repeal it. Crowded or hungry people without a law start to fight. " +
+            "From 60 in social life, they <b>vote</b>: they accept a law more easily if they trust you, need it, and if it suits their leanings. See Laws, in their window." },
         // Habitat.cs: Living, Wear, Ease, tired, patience, unlivable, raftDistance.
         { "The land",
             "Each biome is more or less livable: plains and forests are kind, deserts and tundra harsh and fragile. What a civilisation " +
@@ -69,11 +88,23 @@ public static class RulesWindow
             "From the Relations too, a civilisation that trusts you at 30 or more can send an envoy with three words of your choice, every " +
             "12 years. Kind words can end a war or make an ally, if they live on the same land or one of the two knows ships or flight. Harsh ones can " +
             "start a war or end an alliance. Others just puzzle everybody." },
+        // Diplomacy: expeditionTrust, yearsBetweenSent, exploreLuck, conquestExpeditions.
+        { "Expeditions",
+            "Civilisations send expeditions of their own, and you can watch them cross the map. From 60 in conquest, they leave far more often. From the Relations, one that trusts you at 30 " +
+            "or more also leaves when you ask, every 15 years: to visit another civilisation, to search the ruins of a fallen one, or into " +
+            "the unknown, where explorers may find old ruins. They only cross the sea once they know ships or flight; before, they walk where there is land all the way. Those who learn the word \"road\", with architecture, walk faster and further. Beware: the visitors of a warlike civilisation start wars. " +
+            "When expeditions of two civilisations pass near each other, they stop and talk in pictures: they may swap words, become allies, or quarrel." },
+        // Nomads.cs: nomadsRemember, settleChance.
+        { "Nomads",
+            "Nomads wander over the lands and carry words from one civilisation to another. An expedition that passes near them stops to talk, and " +
+            "behaves as its civilisation leans: high in <b>social life</b>, it trades a word for a word, and some nomads may settle with " +
+            "it; in <b>science</b>, it asks for more words and gives as many; in <b>religion</b>, it preaches, and gives more than it learns; " +
+            "in <b>conquest</b>, it takes their words and gives nothing, and the nomads avoid it for 45 years. One that leans nowhere is too shy to trade." },
         // Ruins.cs: Territory.oldRuins, artefactsEach.
         { "Old ruins",
             "Civilisations lived here long before yours. Those who find their ruins dig up artefacts, and read new words on the walls. But " +
             "nobody knows what really happened there: each civilisation tells it from what it is and what it has discovered, so two civilisations never " +
-            "agree about the same ruins. As it learns more, it changes its mind and tells the story again. Click ruins on the map to compare their stories." },
+            "agree about the same ruins. Watch the map: explorers leave their city on foot, by boat or by balloon, and carry the relic home. As it learns more, it changes its mind and tells the story again. Click ruins on the map to compare their stories." },
         // Relics.cs: _forgottenAfter, _yearsBetweenExhibitions.
         { "Relics and museums",
             "What a civilisation digs up is under Relics, in its window. Nobody knows what these things really are: each civilisation says what it sees in them, through its values and discoveries, and decorates their picture with its own story. Without <b>history</b>, relics are forgotten after 80 years. " +
@@ -94,7 +125,7 @@ public static class RulesWindow
         // Player: unheardYears, ashesYears.
         { "How to lose",
             "<b>Silence</b>: every civilisation is gone.\n" +
-            "<b>Unheard</b>: for 15 years, no civilisation trusts you enough to listen.\n" +
+            "<b>Unheard</b>: for 15 years, no civilisation trusts you enough to listen. This is what happens if you do nothing.\n" +
             "<b>Ashes</b>: more than half of the civilisations are at war for about 100 years." },
         { "Saving",
             "The game saves itself every few seconds. Menu goes back to the start menu, where Continue takes it up again. Start begins a new game, " +

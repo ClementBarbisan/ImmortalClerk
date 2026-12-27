@@ -142,7 +142,8 @@ public class ArtNouveauTheme : MonoBehaviour
             StyleText(text);
             if (text.CompareTag("Turn"))
             {
-                text.color = Color.black;
+                // It is written on the sky.
+                text.color = ArtNouveauPainter.Ivory;
                 text.fontSize = 36;
             }
             else if (text.CompareTag("Notifications") && Notifications.Instance != null)
@@ -194,7 +195,7 @@ public class ArtNouveauTheme : MonoBehaviour
             if (t.GetComponent<KeepOnScreen>() != null)
                 return false;
             Image image = t.GetComponent<Image>();
-            if (image != null && image.sprite == ArtNouveauPainter.Panel)
+            if (image != null && ArtNouveauPainter.IsPanel(image.sprite))
             {
                 LayoutGroup group = t.GetComponent<LayoutGroup>();
                 float inset = PanelInset(image);
@@ -339,7 +340,7 @@ public class ArtNouveauTheme : MonoBehaviour
         float alpha = image.color.a;
         if (button != null || image.GetComponentInParent<Button>() != null)
         {
-            SetSliced(image, ArtNouveauPainter.Button, alpha);
+            SetSliced(image, SentenceLook.ButtonFor(image), alpha);
             if (button != null)
             {
                 ColorBlock colors = button.colors;
@@ -351,7 +352,7 @@ public class ArtNouveauTheme : MonoBehaviour
             }
             return;
         }
-        SetSliced(image, ArtNouveauPainter.Panel, alpha);
+        SetSliced(image, SentenceLook.PanelFor(image), alpha);
     }
 
     private bool StyleSliderPart(Slider slider, Image image)
@@ -397,12 +398,21 @@ public class ArtNouveauTheme : MonoBehaviour
     }
 
     /// <summary>
+    /// How much lower a gauge's label sits to clear its medallion: 0 while the slider isn't dressed. Whoever places
+    /// the label after that has to count it.
+    /// </summary>
+    public static float LabelDrop(Slider slider)
+    {
+        return slider.transform.Find("Art Nouveau gauge") != null ? ArtNouveauPainter.GaugeBottom - 8f : 0f;
+    }
+
+    /// <summary>
     /// A vertical slider becomes a gauge: its gold frame (a bud on top, a medallion with the value's emblem
     /// below) is drawn over the glass and the liquid, and its label moves down under the medallion.
     /// </summary>
     private void StyleGauge(Slider slider)
     {
-        if (!IsVertical(slider) || slider.transform.Find("Art Nouveau gauge") != null)
+        if (!IsVertical(slider) || LabelDrop(slider) > 0f)
             return;
         RectTransform sliderRect = (RectTransform)slider.transform;
 
@@ -438,7 +448,7 @@ public class ArtNouveauTheme : MonoBehaviour
         foreach (TMP_Text label in slider.GetComponentsInChildren<TMP_Text>(true))
         {
             RectTransform labelRect = label.rectTransform;
-            labelRect.anchoredPosition -= new Vector2(0f, ArtNouveauPainter.GaugeBottom - 8f);
+            labelRect.anchoredPosition -= new Vector2(0f, LabelDrop(slider));
             label.fontStyle |= FontStyles.SmallCaps;
         }
     }
@@ -527,9 +537,10 @@ public class ArtNouveauTheme : MonoBehaviour
         // A picture card's name sits under it, on whatever is behind the card: only text on a teal button is ivory.
         Button button = text.GetComponentInParent<Button>();
         bool pictureCard = button != null && button.transform.Find("Art Nouveau frame") != null;
-        bool onButton = (button != null && !pictureCard) || OnSprite(text, ArtNouveauPainter.Button);
+        bool onButton = (button != null && !pictureCard) || OnSprite(text, ArtNouveauPainter.IsButton);
         // The small ivory paper of a civilisation's answer needs ink too.
-        bool onPanel = !onButton && (OnSprite(text, ArtNouveauPainter.Panel) || OnSprite(text, ArtNouveauPainter.PaperToast));
+        bool onPanel = !onButton && (OnSprite(text, ArtNouveauPainter.IsPanel) ||
+            OnSprite(text, sprite => sprite == ArtNouveauPainter.PaperToast));
         TMP_FontAsset font = onButton || text.fontSize >= 30f ? _displayFont : _bodyFont;
         if (font != null)
         {
@@ -557,13 +568,13 @@ public class ArtNouveauTheme : MonoBehaviour
         }
     }
 
-    private static bool OnSprite(Component component, Sprite sprite)
+    private static bool OnSprite(Component component, System.Predicate<Sprite> match)
     {
         Transform t = component.transform;
         while (t != null)
         {
             Image image = t.GetComponent<Image>();
-            if (image != null && image.sprite == sprite)
+            if (image != null && match(image.sprite))
                 return true;
             t = t.parent;
         }

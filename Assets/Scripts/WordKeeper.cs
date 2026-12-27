@@ -39,7 +39,9 @@ public class WordKeeper : MonoBehaviour
     /// </summary>
     private Civilisation ChooseCivilisation()
     {
-        Vector3 here = buttonOpen != null ? buttonOpen.transform.position : transform.position;
+        OnPlanet pin = buttonOpen != null ? buttonOpen.GetComponent<OnPlanet>() : null;
+        Vector2 here = pin != null ? pin.at : new Vector2(0.5f, 0.5f);
+        Vector2 shape = new Vector2(BiomeMap.Instance != null ? BiomeMap.Instance.Aspect : 1f, 1f);
         Civilisation best = null;
         float bestScore = float.MaxValue;
         foreach (Civilisation civ in FindObjectsByType<Civilisation>(FindObjectsInactive.Include,
@@ -47,7 +49,7 @@ public class WordKeeper : MonoBehaviour
         {
             if (civ.done || civ.data.TechnologyTree == null)
                 continue;
-            float score = Vector2.Distance(here, civ.OpenButton.transform.position);
+            float score = Vector2.Scale(here - Planet.PlaceOf(civ), shape).magnitude;
             if (!civ.data.TechnologyTree.Exists(x => x.learned && x.dependances.Count > 0))
                 score += 100000f;
             if (score < bestScore)

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -26,11 +27,15 @@ public class LivingMap : MonoBehaviour
     {
         public RectTransform root;
         public string shown;
+        public TextMeshProUGUI people;
+        public long counted = -1;
+        public int trend;
     }
 
     private class Boat
     {
         public RectTransform rect;
+        public OnPlanet pin;
         public Vector2 from, to;
         public float progress, length;
     }
@@ -38,6 +43,7 @@ public class LivingMap : MonoBehaviour
     private class Puff
     {
         public Image image;
+        public OnPlanet pin;
         public Vector2 start;
         public float age, drift;
     }
@@ -105,18 +111,6 @@ public class LivingMap : MonoBehaviour
         return image;
     }
 
-    private Vector2 MapLocal(Civilisation civ)
-    {
-        Vector3 local = _layer.InverseTransformPoint(civ.OpenButton.transform.position);
-        return new Vector2(local.x, local.y) - _layer.rect.center;
-    }
-
-    /// <summary>The point of the layer (from its centre) for a point of the map (0..1).</summary>
-    private Vector2 FromMap(Vector2 point)
-    {
-        return Vector2.Scale(point - new Vector2(0.5f, 0.5f), _layer.rect.size);
-    }
-
     // ---------------------------------------------------------------- Cities
 
     private void DrawCity(Civilisation civ)
@@ -127,6 +121,7 @@ public class LivingMap : MonoBehaviour
             go.transform.SetParent(_layer, false);
             _cities[civ] = city = new City { root = (RectTransform)go.transform };
         }
+        CountPeople(civ, city);
         List<string> buildings = Buildings(civ);
         string shown = string.Join(",", buildings) + civ.done;
         if (shown == city.shown)
@@ -147,9 +142,37 @@ public class LivingMap : MonoBehaviour
     /// <summary>Over the city's name, or under it when there is no room above.</summary>
     private void PlaceCity(Civilisation civ, City city)
     {
-        Vector2 at = MapLocal(civ);
-        bool under = at.y > _layer.rect.height / 2f - 70f;
-        city.root.anchoredPosition = at + new Vector2(0f, under ? -25f : 25f);
+        Vector2 at = Planet.PlaceOf(civ);
+        bool under = Planet.Instance.Local(at).y > _layer.rect.yMax - 70f;
+        OnPlanet.Pin(city.root, at, new Vector2(0f, under ? -25f : 25f));
+        if (city.people != null)
+            OnPlanet.Pin(city.people.transform.parent, at, new Vector2(0f, under ? -43f : -26f));
+    }
+
+    /// <summary>How many people live there, by the city's name: green when they are more each year, red when fewer.</summary>
+    private void CountPeople(Civilisation civ, City city)
+    {
+        long people = civ.People;
+        if (people == city.counted && civ.PeopleTrend == city.trend)
+            return;
+        city.counted = people;
+        city.trend = civ.PeopleTrend;
+        if (city.people == null)
+        {
+            Image plate = MakeImage(_layer, "people", null, 10f);
+            plate.preserveAspect = false;
+            plate.color = new Color(0.1f, 0.12f, 0.12f, 0.6f);
+            city.people = UiKit.Text(plate.transform, "Art Nouveau people", "", 14f, TextAlignmentOptions.Center);
+            city.people.raycastTarget = false;
+            city.people.textWrappingMode = TextWrappingModes.NoWrap;
+            UiKit.Stretch(city.people.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+        }
+        RectTransform box = (RectTransform)city.people.transform.parent;
+        box.gameObject.SetActive(!civ.done);
+        city.people.text = Civilisation.CountPeople(people);
+        city.people.color = city.trend > 0 ? new Color(0.72f, 0.88f, 0.62f) : city.trend < 0 ? new Color(0.96f, 0.62f, 0.52f)
+            : ArtNouveauPainter.Ivory;
+        box.sizeDelta = new Vector2(city.people.GetPreferredValues(city.people.text).x + 12f, 18f);
     }
 
     /// <summary>What stands in a city: more and taller with its discoveries, its landmark after its strongest leaning.</summary>
@@ -200,6 +223,7 @@ public class LivingMap : MonoBehaviour
             if (!Route(boat))
                 continue;
             boat.rect = MakeImage(_layer, "boat", Drawing("boat"), 16f).rectTransform;
+            boat.pin = OnPlanet.Pin(boat.rect, start);
             // Under the cities.
             boat.rect.SetAsFirstSibling();
             _boats.Add(boat);
@@ -238,10 +262,10 @@ public class LivingMap : MonoBehaviour
         boat.progress += passed * boatSpeed / Mathf.Max(0.01f, boat.length);
         if (boat.progress >= 1f)
             Route(boat);
-        Vector2 at = FromMap(Vector2.Lerp(boat.from, boat.to, boat.progress));
+        boat.pin.at = Vector2.Lerp(boat.from, boat.to, boat.progress);
         // Rocked by the waves.
-        boat.rect.anchoredPosition = at + new Vector2(0f, Mathf.Sin(Time.time * 2f + boat.from.x * 40f));
-        boat.rect.localScale = new Vector3(boat.to.x < boat.from.x ? -1f : 1f, 1f, 1f);
+        boat.pin.offset = new Vector2(0f, Mathf.Sin(Time.time * 2f + boat.from.x * 40f));
+        boat.pin.flipped = boat.to.x < boat.from.x;
     }
 
     // ---------------------------------------------------------------- Smoke
@@ -261,7 +285,8 @@ public class LivingMap : MonoBehaviour
                 _puffs.Add(new Puff
                 {
                     image = image,
-                    start = MapLocal(civ) + new Vector2(Random.Range(-46f, 46f), 26f),
+                    pin = OnPlanet.Pin(image.transform, Planet.PlaceOf(civ)),
+                    start = new Vector2(Random.Range(-46f, 46f), 26f),
                     drift = Random.Range(4f, 16f)
                 });
             }
@@ -276,7 +301,7 @@ public class LivingMap : MonoBehaviour
                 _puffs.RemoveAt(i);
                 continue;
             }
-            puff.image.rectTransform.anchoredPosition = puff.start + new Vector2(puff.drift, 46f) * puff.age;
+            puff.pin.offset = puff.start + new Vector2(puff.drift, 46f) * puff.age;
             puff.image.rectTransform.sizeDelta = Vector2.one * Mathf.Lerp(9f, 24f, puff.age);
             puff.image.color = new Color(0.22f, 0.2f, 0.2f, 0.75f * (1f - puff.age));
         }
@@ -321,6 +346,12 @@ public class LivingMap : MonoBehaviour
                           "     #wwww# ", "     #####  ", " #   #    # ", " ########## ", "  #bbbbbb#  ", "   ######   " } },
         { "caravan", new[] { "            ", "            ", "            ", "    ##  ### ", "   #tt###t##", "  #tttt#tt##",
                              " #rrrrtttt# ", " #trrrttt#  ", " #tttttt#   ", " #t#tt#t#   ", " #t#  #t#   ", " ##   ##    " } },
+        { "tent", new[] { "            ", "    #  #    ", "     ##     ", "     ##     ", "    #ww#    ", "    #rw#    ",
+                          "   #wrww#   ", "   #wrrw#   ", "  #ww##rw#  ", "  #wr##rw#  ", " #wwr##rww# ", " ########## " } },
+        { "walkers", new[] { "         #  ", "         #r#", "  ##  ## #rr", " #tt##tt##r#", " #tt##tt##  ", "  ##  ## #  ",
+                             " #ee##rr##  ", "#eeee#rrrr# ", "#eeee#rrrr# ", " #ee##rr##  ", " #bb##bb#   ", "  ##  ##    " } },
+        { "relic", new[] { "            ", "   ######   ", "    #gg#    ", "    #gg#    ", " ###gggg### ", " # #gggg# # ",
+                           " ##ggrrgg## ", "  #grrrrg#  ", "  #gggggg#  ", "   #gggg#   ", "    #gg#    ", "   ######   " } },
         { "ruins", new[] { "            ", "  ##        ", " #ss#   ##  ", " #ss#  #ss# ", "  #s#  #ss# ", "  #s#   #s# ",
                            "  #s#   #s# ", "  #s# # #s# ", "  #s###ds#  ", " #sss#ddss# ", "#ddsssdddss#", " ########## " } },
         { "balloon", new[] { "    ####    ", "   #rgrg#   ", "  #rrgrgg#  ", "  #rrgrgg#  ", "  #rrgrgg#  ", "   #rgrg#   ",

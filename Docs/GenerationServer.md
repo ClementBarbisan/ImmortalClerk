@@ -198,7 +198,8 @@ for the stories.
 What protects the server when it's on the internet:
 
 - **Keys.** Every request needs a key from `"keys"`, compared in constant time. A server listening beyond its
-  own computer **refuses to start** without at least one key.
+  own computer **refuses to start** without at least one key. It can't detect a tunnel: see
+  [Running it during development](#running-it-during-development).
 - **HTTPS only.** TLS 1.2 or later. Plain HTTP connections to the port are dropped.
 - **Pinned certificate.** The certificate is self-signed, so no certificate authority vouches for it. Instead,
   the game is given its SHA-256 fingerprint and refuses any server whose certificate doesn't match, so nobody
@@ -206,7 +207,7 @@ What protects the server when it's on the internet:
   from a public authority.
 - **Web pages.** A page in a browser can only use the server from an address in `"web_origins"`, or from the
   computer it runs on. Other sites are refused, even on a server without keys.
-- **Blocking.** An address that sends 10 wrong keys within 10 minutes is refused for 15 minutes.
+- **Blocking.** An address that sends 10 wrong keys within 10 minutes is refused for 15 minutes. Visitors coming through a tunnel or a proxy are told apart, and programs on the server's own computer are never blocked.
 - **Limits per key.**
   - At most 96 pictures and 24 stories waiting at once, and 240 requests a minute.
   - At most 64 connections in all.
@@ -252,9 +253,13 @@ On the development computer, Forge and Ollama are in `forge/` and `ollama/` at t
 by git). **Tools › Generation Server › Start Server** runs `Server/start_server.bat`. With **Launch On Play**
 ticked, the server starts when you press Play and isn't running yet.
 
-The development settings listen on `127.0.0.1` without a key, so only this computer can use them. To test from
-another machine, install the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to
-`server_config.json`.
+The development settings listen on `127.0.0.1` without a key, so only this computer can use them. They run the stories
+on the processor (`"run_on_cpu": true`), to leave video memory for other programs. To test from another machine, install
+the server with the installer, or add `"host": "0.0.0.0"`, a key and `"tls"` to `server_config.json`.
+
+**Tunnels need a key too.** A tunnel such as Cloudflare's reaches the server through `127.0.0.1`, so the server can't tell
+that it is open to the internet, and starts without a key. Add one to `"keys"` before opening a tunnel, or anyone with its
+address can use the GPU. `server_config.json` is tracked by git: don't commit a real key.
 
 ### Starting it silently at logon
 

@@ -31,10 +31,13 @@ public partial class Civilisation
 
     [Header("Neglect")]
     [Tooltip("Years without a sentence from you before their trust starts to fade (patient peoples wait longer).")]
-    [SerializeField] private int _neglectAfter = 30;
-    [Tooltip("Trust lost each year after that, and the most that silence can take.")]
-    [SerializeField] private float _neglectPerYear = 0.5f;
-    [SerializeField] private float _maxNeglect = 40f;
+    [SerializeField] private int _neglectAfter = 45;
+    [Tooltip("Trust lost the first year after that, how much more each year of silence costs than the one before, " +
+             "the most a year can cost, and the most that silence can take in all.")]
+    [SerializeField] private float _neglectPerYear = 0.8f;
+    [SerializeField, Min(0f)] private float _neglectGrowth = 0.06f;
+    [SerializeField, Min(0f)] private float _mostNeglectPerYear = 2.5f;
+    [SerializeField] private float _maxNeglect = 100f;
     [Tooltip("Part of that lost trust a sentence gives back at once; the rest returns one point a year.")]
     [SerializeField, Range(0f, 1f)] private float _neglectForgiven = 0.5f;
     [Tooltip("Time weighs on trust, hardly on the leanings: how much the strongest one grows and the weakest one " +
@@ -117,8 +120,16 @@ public partial class Civilisation
         return CivilisationJournal.DescribeShift(before, _currentValues);
     }
 
-    /// <summary>What the ideas they discovered (greed, altruism...) do to their decisions.</summary>
-    public Concepts.Nature Nature => Concepts.Sum(Concepts.Of(data));
+    /// <summary>What the ideas they discovered (greed, altruism...) and their laws do to their decisions.</summary>
+    public Concepts.Nature Nature
+    {
+        get
+        {
+            List<Concepts.Nature> all = new List<Concepts.Nature>(Concepts.Of(data));
+            all.AddRange(LawsInForce);
+            return Concepts.Sum(all);
+        }
+    }
 
     /// <summary>Their conquest and their social life as they weigh on a decision, their ideas included.</summary>
     public float Warlike => _currentValues.w + Nature.war;
@@ -211,6 +222,8 @@ public partial class Civilisation
         Drift();
         if (done)
             return;
+        UpdatePeople();
+        UpdateLaws(year);
         UpdateWish(year);
         UpdateDisasters(year);
         UpdateRelics(year);
@@ -234,8 +247,14 @@ public partial class Civilisation
 
     // ---------------------------------------------------------------- Neglect
 
-    /// <summary>Silence never takes trust under this: they must still open their door (see RefusesUnder).</summary>
-    private const float NeglectFloor = 15f;
+    /// <summary>
+    /// Silence never takes trust under this. They no longer listen (RefusesUnder), and once no people does the game
+    /// is soon lost, but silence alone doesn't make them turn away for good, nor close their door.
+    /// </summary>
+    private const float NeglectFloor = 5f;
+
+    /// <summary>The trust lost to silence at which the player is told a second time.</summary>
+    private const float AbandonedFrom = 30f;
 
     /// <summary>The trust left once the player's silence is counted.</summary>
     private float AfterNeglect(float trust)
@@ -247,8 +266,10 @@ public partial class Civilisation
     private void UpdateNeglect(int year)
     {
         float before = data.neglect;
-        if (year - data.lastSpokenYear > Mathf.Max(1, _neglectAfter + Nature.patience))
-            data.neglect = Mathf.Min(_maxNeglect, data.neglect + _neglectPerYear);
+        int tooLong = year - data.lastSpokenYear - Mathf.Max(1, _neglectAfter + Nature.patience);
+        if (tooLong > 0)
+            data.neglect = Mathf.Min(_maxNeglect, data.neglect +
+                                                  Mathf.Min(_mostNeglectPerYear, _neglectPerYear + _neglectGrowth * (tooLong - 1)));
         else
             data.neglect = Mathf.Max(0f, data.neglect - 1f);
         if (Mathf.Approximately(before, data.neglect))
@@ -261,8 +282,10 @@ public partial class Civilisation
                    " years - their trust is fading.");
             _journal?.Add("wish", "A long silence",
                 "You had not spoken to them for " + (year - data.lastSpokenYear) + " years. " +
-                "Their trust in you fades a little each year, until you speak to them again.");
+                "Their trust in you fades, faster each year, until you speak to them again.");
         }
+        else if (before < AbandonedFrom && data.neglect >= AbandonedFrom)
+            Notify(DisplayName + " : after " + (year - data.lastSpokenYear) + " years of silence, they feel abandoned. Their trust falls fast.");
     }
 
     /// <summary>In silence their strongest leaning grows, and their weakest one fades, by next to nothing each year.</summary>
@@ -540,6 +563,9 @@ public partial class Civilisation
         string moved = CivilisationJournal.DescribeShift(before, _currentValues);
         if (!spared && !disaster.wonder)
         {
+            text += DisasterDeaths(disaster.id, harder);
+            if (disaster.id == "plague")
+                data.lastPlagueYear = Mathf.Max(1, year);
             if (disaster.losesLand && Territory.Instance != null && Territory.Instance.LoseLand(this))
                 text += " (a land lost)";
             if (disaster.delayYears > 0)
@@ -619,6 +645,7 @@ public partial class Civilisation
     {
         string moved = Sway(dead ? _moveShift : _tiredMoveShift);
         bool slowed = DelayResearch(delay);
+        LosePeople(dead ? _lostOnTheWay.y : _lostOnTheWay.x);
         Notify(DisplayName + " : their land is " + (dead ? "dead" : "too tired") + ". The whole people moves" +
                (from == to ? " away" : " from " + from + " to " + to) + "." + Moved(moved));
         Chronicle("move", "The Great Move",
@@ -778,6 +805,12 @@ public partial class Civilisation
 
     /// <summary>True when they still live but no longer let the player speak to them.</summary>
     public bool RefusesToListen => !done && _trustIndice.value < RefusesUnder;
+
+    /// <summary>
+    /// True when the player can't speak to them any more. Those who only feel forgotten still open their door: a
+    /// sentence can win them back.
+    /// </summary>
+    public bool ClosesDoor => done || TrustBeforeSilence() < RefusesUnder;
 
     /// <summary>The living people whose faith this one follows, or null when it follows its own.</summary>
     public Civilisation FaithLeader

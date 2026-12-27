@@ -25,6 +25,7 @@ public class CivilisationSpawner : MonoBehaviour
         GameSave.State saved = GameSave.Loaded;
         map.savedAspect = saved != null ? saved.aspect : 0f;
         map.Generate();
+        Planet planet = Planet.Show(map);
         // The lands each civilisation holds, shown over the map.
         if (map.GetComponent<Territory>() == null)
             map.gameObject.AddComponent<Territory>();
@@ -36,7 +37,7 @@ public class CivilisationSpawner : MonoBehaviour
             map.gameObject.AddComponent<LivingMap>();
         // One more people once the stars were reached (Beyond the Sky achievement).
         int count = saved != null ? saved.peoples.Count : _maxCiv + (Achievements.Has(Achievements.Stars) ? 1 : 0);
-        var spots = map.PickSettlements(count, _margin, _minDistance);
+        var spots = map.PickSettlements(count, _margin, _minDistance, saved == null);
         // The first peoples are the same for a seed, with or without the one more.
         Random.InitState(seed + 1);
 
@@ -46,15 +47,19 @@ public class CivilisationSpawner : MonoBehaviour
             Civilisation civ = Instantiate(_civilisation, transform);
             GameSave.Next = null;
             civ.name = i.ToString();
-            // On its spot of the map, the whole button kept on screen (also if the window changes).
-            KeepOnScreen.PlaceAt((RectTransform)civ.OpenButton.transform,
-                map.WorldPoint(civ.data.city != Vector2.zero ? civ.data.city : spots[i]));
+            // On its spot of the planet, and kept in its save.
+            if (civ.data.city == Vector2.zero)
+                civ.data.city = spots[i];
+            spots[i] = civ.data.city;
+            KeepOnScreen.Leave(civ.OpenButton);
+            OnPlanet.Pin(civ.OpenButton.transform, spots[i]);
             civ.gameObject.layer = default;
             // Named now, from the seed (a civilisation loaded from a save keeps its name).
             if (string.IsNullOrEmpty(civ.data.civName))
                 civ.data.civName = CivilisationNames.Generate();
             Debug.Log("[Map] Civilisation " + civ.name + " settles in " + map.BiomeAt(spots[i]) + ".");
         }
+        planet.LookAt(spots);
         // The rest of the game isn't bound to the seed.
         Random.InitState(System.Environment.TickCount);
     }

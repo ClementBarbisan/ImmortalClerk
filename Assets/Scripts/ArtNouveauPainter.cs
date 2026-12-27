@@ -7,7 +7,7 @@ using UnityEngine;
 /// corners, leaves and berries, teal buttons edged in gold, gilded frames for pictures and the screen.
 /// Every sprite is 9-sliced, so its corners keep their shape at any size.
 /// </summary>
-public static class ArtNouveauPainter
+public static partial class ArtNouveauPainter
 {
     // Palette: parchment and ivory, peacock teal, sage and olive, antique gold, terracotta, ink.
     public static readonly Color Ivory = Hex(0xEFE6CF);
@@ -32,7 +32,7 @@ public static class ArtNouveauPainter
     public static float Resolution => Mathf.Clamp(Mathf.Ceil(Screen.height / 720f * 1.5f), 2f, 4f);
 
     public static Sprite Panel => _panel != null ? _panel : _panel = MakePanel();
-    public static Sprite Button => _button != null ? _button : _button = MakeButton();
+    public static Sprite Button => _button != null ? _button : _button = MakeButton(Teal);
     public static Sprite Frame => _frame != null ? _frame : _frame = MakeFrame(128, 46, 2.4f, false, 0f);
     public static Sprite ScreenFrame => _screenFrame != null ? _screenFrame : _screenFrame = MakeFrame(256, 96, 3.4f, true, 0.35f);
     public static Sprite Bar => _bar != null ? _bar : _bar = MakeBar();
@@ -143,7 +143,7 @@ public static class ArtNouveauPainter
 
     public static bool IsOwnSprite(Sprite sprite)
     {
-        return sprite != null && (sprite == _panel || sprite == _button || sprite == _frame ||
+        return sprite != null && (IsPanel(sprite) || IsButton(sprite) || sprite == _frame ||
                                   sprite == _screenFrame || sprite == _bar || sprite == _tube ||
                                   sprite == _liquid || sprite == _gauge || sprite == _toast || sprite == _paperToast ||
                                   Emblems.ContainsValue(sprite));
@@ -165,25 +165,37 @@ public static class ArtNouveauPainter
     private static Sprite MakePanel()
     {
         const int size = 256;
-        const float corner = 80f;
         Canvas2D c = new Canvas2D(size, size);
+        FillPanel(c, size, Parchment, ParchmentShade);
+        EdgePanel(c, size, Teal, Sage, Olive, Terracotta);
+        return c.ToSprite("Art Nouveau panel", PanelBorder);
+    }
+
+    private const int PanelBorder = 92;
+
+    private static void FillPanel(Canvas2D c, int size, Color paper, Color shade)
+    {
         c.FillRoundRect(3, 3, size - 3, size - 3, 26, (u, v) =>
         {
-            Color baseColor = Color.Lerp(Parchment, ParchmentShade, 0.25f * (0.5f + 0.5f * v));
+            Color baseColor = Color.Lerp(paper, shade, 0.25f * (0.5f + 0.5f * v));
             float edge = Mathf.Min(Mathf.Min(u, 1f - u), Mathf.Min(v, 1f - v));
             return Shade(baseColor, 0.9f + 0.1f * Mathf.Min(1f, edge * 6f));
         });
-        c.StrokeRoundRect(4, 4, size - 4, size - 4, 24, 4f, Gold);
-        c.StrokeRoundRect(12, 12, size - 12, size - 12, 17, 1.6f, Teal);
-        CornerMotifs(c, size, size, 8, corner, Gold, 3.2f, true);
-        return c.ToSprite("Art Nouveau panel", 92);
     }
 
-    private static Sprite MakeButton()
+    /// <summary>A panel's gold edge, inner line and corners, with their leaves and berries.</summary>
+    private static void EdgePanel(Canvas2D c, int size, Color line, Color leaves, Color middleLeaf, Color berries)
+    {
+        c.StrokeRoundRect(4, 4, size - 4, size - 4, 24, 4f, Gold);
+        c.StrokeRoundRect(12, 12, size - 12, size - 12, 17, 1.6f, line);
+        CornerMotifs(c, size, size, 8, 80f, Gold, 3.2f, true, leaves, middleLeaf, berries);
+    }
+
+    private static Sprite MakeButton(Color fill)
     {
         const int w = 160, h = 64;
         Canvas2D c = new Canvas2D(w, h);
-        c.FillRoundRect(2, 2, w - 2, h - 2, h / 2f - 4, (u, v) => Shade(Teal, 0.85f + 0.3f * (1f - v)));
+        c.FillRoundRect(2, 2, w - 2, h - 2, h / 2f - 4, (u, v) => Shade(fill, 0.85f + 0.3f * (1f - v)));
         c.StrokeRoundRect(3, 3, w - 3, h - 3, h / 2f - 5, 3f, LightGold);
         c.StrokeRoundRect(8, 8, w - 8, h - 8, h / 2f - 10, 1.2f, new Color(LightGold.r, LightGold.g, LightGold.b, 0.55f));
         c.Curve(Spiral(20, h / 2f, 7, 1.5f, Mathf.PI, 1.1f, 1), 2.2f, 1f, LightGold);
@@ -208,7 +220,7 @@ public static class ArtNouveauPainter
         c.StrokeRoundRect(inset, inset, size - inset, size - inset, size * 0.11f, lineWidth * 2f, Gold);
         c.StrokeRoundRect(inset * 2.6f, inset * 2.6f, size - inset * 2.6f, size - inset * 2.6f, size * 0.08f,
             lineWidth * 0.6f, flowers ? Teal : LightGold);
-        CornerMotifs(c, size, size, inset * 0.5f, corner, Gold, lineWidth, flowers);
+        CornerMotifs(c, size, size, inset * 0.5f, corner, Gold, lineWidth, flowers, Sage, Olive, Terracotta);
         if (!flowers)
         {
             foreach (Vector2 p in CornerPoints(size, size, 2f + corner * 0.18f))
@@ -278,9 +290,14 @@ public static class ArtNouveauPainter
 
     private static Sprite MakeEmblem(string kind)
     {
-        const float size = MedallionSize, cx = size / 2f, cy = size / 2f;
-        Canvas2D c = new Canvas2D((int)size, (int)size);
-        Color g = LightGold;
+        Canvas2D c = new Canvas2D((int)MedallionSize, (int)MedallionSize);
+        DrawEmblem(c, kind, MedallionSize / 2f, MedallionSize / 2f, LightGold);
+        return c.ToSprite("Art Nouveau emblem " + kind, Vector4.zero);
+    }
+
+    /// <summary>An emblem of MedallionSize, centred on (cx, cy).</summary>
+    private static void DrawEmblem(Canvas2D c, string kind, float cx, float cy, Color g)
+    {
         switch (kind)
         {
             case "religion":
@@ -341,7 +358,6 @@ public static class ArtNouveauPainter
                 c.Dot(cx, cy, 1.6f, Terracotta);
                 break;
         }
-        return c.ToSprite("Art Nouveau emblem " + kind, Vector4.zero);
     }
 
     private static List<Vector2> Line(float cx, float cy, float angle, float r0, float r1)
@@ -366,12 +382,12 @@ public static class ArtNouveauPainter
     }
 
     private static void CornerMotifs(Canvas2D c, int w, int h, float inset, float size, Color color, float width,
-        bool flowers)
+        bool flowers, Color leaves, Color middleLeaf, Color berries)
     {
-        CornerMotif(c, inset, inset, 1, 1, size, color, width, flowers);
-        CornerMotif(c, w - inset, inset, -1, 1, size, color, width, flowers);
-        CornerMotif(c, inset, h - inset, 1, -1, size, color, width, flowers);
-        CornerMotif(c, w - inset, h - inset, -1, -1, size, color, width, flowers);
+        CornerMotif(c, inset, inset, 1, 1, size, color, width, flowers, leaves, middleLeaf, berries);
+        CornerMotif(c, w - inset, inset, -1, 1, size, color, width, flowers, leaves, middleLeaf, berries);
+        CornerMotif(c, inset, h - inset, 1, -1, size, color, width, flowers, leaves, middleLeaf, berries);
+        CornerMotif(c, w - inset, h - inset, -1, -1, size, color, width, flowers, leaves, middleLeaf, berries);
     }
 
     /// <summary>
@@ -379,7 +395,7 @@ public static class ArtNouveauPainter
     /// three berries: drawn in the corner at (ox, oy), fx and fy pointing inwards.
     /// </summary>
     private static void CornerMotif(Canvas2D c, float ox, float oy, float fx, float fy, float s, Color color,
-        float width, bool flowers)
+        float width, bool flowers, Color leaves, Color middleLeaf, Color berries)
     {
         Func<Vector2, Vector2> at = p => new Vector2(ox + fx * p.x, oy + fy * p.y);
         List<Vector2> along = Bezier(new Vector2(s, s * 0.16f), new Vector2(s * 0.55f, s * 0.12f),
@@ -406,14 +422,14 @@ public static class ArtNouveauPainter
             float angle = inward + spread[i];
             float length = i == 1 ? s * 0.24f : s * 0.18f;
             Vector2 centre = stem + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * length * 0.5f;
-            c.Leaf(centre.x, centre.y, angle, length, s * 0.08f, i == 1 ? Olive : Sage);
+            c.Leaf(centre.x, centre.y, angle, length, s * 0.08f, i == 1 ? middleLeaf : leaves);
         }
         Vector2 b1 = at(new Vector2(s * 0.62f, s * 0.62f));
         Vector2 b2 = at(new Vector2(s * 0.7f, s * 0.52f));
         Vector2 b3 = at(new Vector2(s * 0.52f, s * 0.7f));
-        c.Dot(b1.x, b1.y, s * 0.035f, Terracotta);
-        c.Dot(b2.x, b2.y, s * 0.022f, Terracotta);
-        c.Dot(b3.x, b3.y, s * 0.022f, Terracotta);
+        c.Dot(b1.x, b1.y, s * 0.035f, berries);
+        c.Dot(b2.x, b2.y, s * 0.022f, berries);
+        c.Dot(b3.x, b3.y, s * 0.022f, berries);
     }
 
     private static List<Vector2> Bezier(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, int steps = 40)
@@ -500,9 +516,16 @@ public static class ArtNouveauPainter
         public void StrokeRoundRect(float x0, float y0, float x1, float y1, float r, float width, Color color)
         {
             x0 *= _s; y0 *= _s; x1 *= _s; y1 *= _s; r *= _s; width *= _s;
+            // The inside, further from the edges than the corners reach, has nothing to paint: skipped.
+            float reach = r + width + 2f;
             for (int y = 0; y < _h; y++)
             for (int x = 0; x < _w; x++)
             {
+                if (y > y0 + reach && y < y1 - reach && x > x0 + reach && x < x1 - reach)
+                {
+                    x = (int)(x1 - reach);
+                    continue;
+                }
                 float d = Mathf.Abs(RoundRectDistance(x + 0.5f, y + 0.5f, x0, y0, x1, y1, r)) - width * 0.5f;
                 float coverage = Mathf.Clamp01(0.5f - d);
                 if (coverage > 0f)

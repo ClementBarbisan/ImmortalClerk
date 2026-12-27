@@ -171,7 +171,7 @@ MonoBehaviour:
   _background: {fileID: 256516176}
   _civilisation: {fileID: 4605251191362162671, guid: a282f7a19fe3b1a4c9d7921e009b867f,
     type: 3}
-  _maxCiv: 3
+  _maxCiv: 6
   _margin: 0.05
   _minDistance: 0.25
 --- !u!222 &7035898
@@ -457,6 +457,7 @@ MonoBehaviour:
   data:
     TechnologyTree: []
     styleWords: []
+    wordStyle: {x: 0, y: 0, z: 0, w: 0}
     journal: []
     civName: 
     activeEvents: []
@@ -487,6 +488,7 @@ MonoBehaviour:
     ashesYears: 0
     secrets: []
     nextEnvoyYear: 0
+    nextExpeditionYear: 0
     goal: 
     goalsDone: []
     city: {x: 0, y: 0}
@@ -496,6 +498,10 @@ MonoBehaviour:
     tiredSince: 0
     relics: []
     nextExhibitionYear: 0
+    people: 0
+    mostPeople: 0
+    situations: []
+    lastPlagueYear: 0
   turn: 0
   _prefabWordKeeper: {fileID: 6797882220972824072, guid: f963f762af685694f8c01f9f0330e7fe,
     type: 3}

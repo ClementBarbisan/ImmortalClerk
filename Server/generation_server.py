@@ -14,7 +14,8 @@ generating its start images doesn't hold the others back.
 
 Safe to put on the internet:
 - every request must carry one of the configured keys in an X-ImmortalClerk-Key header (a server listening
-  beyond this computer refuses to start without one); addresses that keep sending wrong keys are blocked;
+  beyond this computer refuses to start without one); addresses that keep sending wrong keys are blocked
+  (visitors through a tunnel or a proxy one by one, and never this computer's own programs);
 - with "tls" set, it speaks HTTPS only (the installer makes a self-signed certificate; games pin its SHA-256);
 - each key has a limit on queued jobs and on requests per minute, and the number of connections is capped;
 - Forge and Ollama stay reachable only from this computer;
@@ -58,6 +59,8 @@ LOG_DIR = os.path.join(HERE, "logs")
 _log_file = None
 _log_lock = threading.Lock()
 MAX_BODY = 16 * 1024 * 1024
+# How much of a refused request is read to keep its connection usable.
+MAX_REFUSED_BODY = 1024 * 1024
 MAX_TEXT = 8000
 
 DEFAULT_CONFIG = {
@@ -311,8 +314,25 @@ class Worker:
 
 # ------------------------------------------------------------------ Forge (images)
 
-class Forge:
+class Backend:
+    """What Forge and Ollama share: if one stops (its window was closed, say), the next request starts it again."""
+
+    def revive(self):
+        if not self.may_start or port_open(self.port):
+            return
+        if self.process is not None and self.process.poll() is None:
+            return  # Still starting.
+        if time.time() - self.revived < 60:
+            return
+        self.revived = time.time()
+        log(type(self).__name__ + " has stopped: starting it again.")
+        self.start()
+
+
+class Forge(Backend):
     def __init__(self, config):
+        self.may_start = config["start_backends"]
+        self.revived = 0
         self.config = config["forge"]
         self.startup_seconds = config["backend_startup_seconds"]
         self.url = self.config["url"].rstrip("/")
@@ -352,6 +372,9 @@ class Forge:
         while not self.up():
             if time.time() > give_up:
                 raise BackendError(503, "Forge isn't answering at " + self.url + ".")
+            # A Forge that starts again has forgotten the model.
+            self.model_selected = False
+            self.revive()
             time.sleep(3)
 
     def make_half_model(self):
@@ -461,8 +484,10 @@ class Forge:
 
 # ------------------------------------------------------------------ Ollama (stories)
 
-class Ollama:
+class Ollama(Backend):
     def __init__(self, config):
+        self.may_start = config["start_backends"]
+        self.revived = 0
         self.config = config["ollama"]
         self.startup_seconds = config["backend_startup_seconds"]
         self.port = int(self.config["port"])
@@ -497,6 +522,7 @@ class Ollama:
         while not self.up():
             if time.time() > give_up:
                 raise BackendError(503, "Ollama isn't answering at " + self.url + ".")
+            self.revive()
             time.sleep(2)
         options = {"temperature": max(0.0, min(2.0, float(p.get("temperature", 0.9))))}
         if self.config["run_on_cpu"]:
@@ -629,16 +655,50 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def address(self):
+        """
+        Who sent the request, for the wrong keys. A tunnel or a proxy on this computer (cloudflared, Caddy) adds the
+        visitor's address last in X-Forwarded-For; without it, all its visitors would be blocked together, and the
+        games played here with them. "" for a program on this computer, which is never blocked.
+        """
+        peer = self.client_address[0]
+        if not is_loopback(peer):
+            return peer
+        forwarded = ",".join(self.headers.get_all("X-Forwarded-For") or []).split(",")[-1].strip()
+        if forwarded:
+            return forwarded[:60]
+        try:
+            called = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname
+        except ValueError:
+            called = None
+        # Called by another name: it came through something that doesn't tell who asks.
+        return "" if called and is_loopback(called) else "a tunnel"
+
+    def refuse(self, status, message):
+        """
+        Answers without serving. What was sent is read first: left there, it would be taken for the next request of
+        this connection. Too much of it, and the connection is closed instead.
+        """
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if 0 <= length <= MAX_REFUSED_BODY:
+            self.rfile.read(length)
+        else:
+            self.close_connection = True
+        self.reply(status, {"error": message})
+
     def authorised(self):
         """Checks the page's address and the key; returns False after answering if either is refused."""
         if not self.page_allowed():
             self.close_connection = True
-            self.reply(403, {"error": "This web page's address isn't in \"web_origins\"."})
+            self.refuse(403, "This web page's address isn't in \"web_origins\".")
             return False
-        address = self.client_address[0]
+        address = self.address()
         guard = self.server.guard
-        if guard.is_blocked(address):
-            self.reply(403, {"error": "Too many wrong keys from this address; try again later."})
+        if address and guard.is_blocked(address):
+            self.refuse(403, "Too many wrong keys from this address; try again later.")
             return False
         keys = self.server.config["all_keys"]
         sent = key_from_header(self.headers.get("X-ImmortalClerk-Key", ""))
@@ -646,12 +706,15 @@ class Handler(BaseHTTPRequestHandler):
         if keys:
             match = [k for k in keys if hmac.compare_digest(sent.encode("utf-8"), k.encode("utf-8"))]
             if not match:
-                guard.failed(address)
-                self.reply(401, {"error": "Wrong or missing X-ImmortalClerk-Key."})
+                if address:
+                    guard.failed(address)
+                else:
+                    log("A program on this computer sent a wrong key, or none (%s)." % self.path.split("?")[0][:60])
+                self.refuse(401, "Wrong or missing X-ImmortalClerk-Key.")
                 return False
             self.key_used = match[0]
         if not guard.allow(self.key_used or address):
-            self.reply(429, {"error": "Too many requests for this key; slow down."})
+            self.refuse(429, "Too many requests for this key; slow down.")
             return False
         return True
 
@@ -689,7 +752,7 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 0 or length > MAX_BODY:
-            self.reply(413, {"error": "The body must be between 1 byte and %d MB." % (MAX_BODY // 1048576)})
+            self.refuse(413, "The body must be between 1 byte and %d MB." % (MAX_BODY // 1048576))
             return
         body = self.rfile.read(length)
         if len(body) < length:

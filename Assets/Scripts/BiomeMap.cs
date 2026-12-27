@@ -306,27 +306,12 @@ public class BiomeMap : MonoBehaviour
         return _biomes[x, y];
     }
 
-    /// <summary>The world position of a map point (to place a civilisation's button on it).</summary>
-    public Vector3 WorldPoint(Vector2 position)
-    {
-        RectTransform rect = (RectTransform)transform;
-        return rect.TransformPoint(Rect.NormalizedToPoint(rect.rect, position));
-    }
-
-    /// <summary>The map point under a world position.</summary>
-    public Vector2 MapPoint(Vector3 worldPosition)
-    {
-        RectTransform rect = (RectTransform)transform;
-        Vector2 local = rect.InverseTransformPoint(worldPosition);
-        Vector2 point = Rect.PointToNormalized(rect.rect, local);
-        return new Vector2(Mathf.Clamp01(point.x), Mathf.Clamp01(point.y));
-    }
-
     /// <summary>
     /// Settlement spots for count civilisations on habitable land, inside the margin, as far apart as possible
-    /// and in different biomes when it can.
+    /// and in different biomes when it can. With goodLand, they also look for a place that feeds them, with land all
+    /// around; without it, the places are those of the games saved before cities were kept in the save.
     /// </summary>
-    public List<Vector2> PickSettlements(int count, float margin, float minDistance)
+    public List<Vector2> PickSettlements(int count, float margin, float minDistance, bool goodLand)
     {
         List<Vector2> spots = new List<Vector2>();
         HashSet<Biome> used = new HashSet<Biome>();
@@ -339,7 +324,8 @@ public class BiomeMap : MonoBehaviour
             {
                 Vector2 candidate = new Vector2(Random.Range(margin, 1f - margin), Random.Range(margin, 1f - margin));
                 Biome biome = BiomeAt(candidate);
-                if (!IsHabitable(biome) || UnderButtons(candidate))
+                // Near the screen's edge, the city would be pushed off its land.
+                if (!IsHabitable(biome) || UnderButtons(candidate) || (goodLand && !CanHoldCity(candidate)))
                     continue;
                 float nearest = 1f;
                 foreach (Vector2 spot in spots)
@@ -351,6 +337,8 @@ public class BiomeMap : MonoBehaviour
                 float score = Mathf.Min(nearest, minDistance * 2f) + (used.Contains(biome) ? 0f : 0.15f);
                 if (nearest < minDistance)
                     score -= 1f;
+                if (goodLand)
+                    score -= Hardship(candidate, aspect) + 2f * Mathf.Max(0f, minDistance * 1.6f - nearest);
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -361,6 +349,28 @@ public class BiomeMap : MonoBehaviour
             used.Add(BiomeAt(best));
         }
         return spots;
+    }
+
+    /// <summary>
+    /// How hard a place would be to begin at, from 0: a poor land, or too little good land within a short walk.
+    /// </summary>
+    private float Hardship(Vector2 position, float aspect)
+    {
+        int good = 0, all = 0;
+        for (int ring = 1; ring <= 3; ring++)
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                float angle = (i + ring * 0.5f) * Mathf.PI / 4f;
+                Vector2 step = new Vector2(Mathf.Cos(angle) / aspect, Mathf.Sin(angle)) * (0.045f * ring);
+                all++;
+                // Not across the sea.
+                if (Territory.StartsAt(BiomeAt(position + step)) >= 60f && !IsWater(BiomeAt(position + step * 0.5f)))
+                    good++;
+            }
+        }
+        return Mathf.Max(0f, 68f - Territory.StartsAt(BiomeAt(position))) * 0.025f +
+               Mathf.Max(0f, 0.75f - (float)good / all) * 1.2f;
     }
 
     /// <summary>How the land looks around a map point, for the chronicler.</summary>

@@ -103,6 +103,12 @@ public partial class Territory
         }
     }
 
+    /// <summary>How livable a biome is when nobody has worn it out yet (0 for the sea).</summary>
+    public static float StartsAt(BiomeMap.Biome biome)
+    {
+        return BiomeMap.IsWater(biome) ? 0f : Living(biome).x;
+    }
+
     /// <summary>What a people's discoveries add to a biome that is hard to live in.</summary>
     private static float Ease(BiomeMap.Biome biome, Civilisation civ)
     {
@@ -179,7 +185,7 @@ public partial class Territory
                 care += amount;
         }
         // Each new way to wear the land adds a little less, so that learning much isn't always a curse.
-        return wear / (1f + wear * 0.5f) + care;
+        return wear / (1f + wear * 0.5f) + care + civ.LawWear;
     }
 
     /// <summary>The state of a people's land in a sentence or two, for its journal.</summary>
@@ -343,8 +349,7 @@ public partial class Territory
     /// <summary>True if one can walk from one people's city to the other's.</summary>
     public bool SameLand(Civilisation a, Civilisation b)
     {
-        return _owner != null && _capital.ContainsKey(a) && _capital.ContainsKey(b) &&
-               Reachable(_capital[a]).Contains(_capital[b]);
+        return _owner != null && _capital.ContainsKey(a) && _capital.ContainsKey(b) && CanWalk(CityAt(a), CityAt(b));
     }
 
     /// <summary>The lands that can be walked to from one, diagonals included.</summary>
@@ -376,13 +381,11 @@ public partial class Territory
     {
         BiomeMap.Biome from = CityBiome(civ);
         int old = _capital[civ];
-        RectTransform button = (RectTransform)civ.OpenButton.transform;
-        Vector2 start = _map.MapPoint(button.position);
+        Vector2 start = Planet.PlaceOf(civ);
         civ.WriteFounding();
 
         // Placed at once for the game, then shown gliding there.
-        KeepOnScreen.PlaceAt(button, _map.WorldPoint(home));
-        Vector2 end = _map.MapPoint(button.position);
+        OnPlanet pin = OnPlanet.Pin(civ.OpenButton.transform, home);
         int cell = CellAt(home);
         civ.data.city = home;
         _capital[civ] = cell;
@@ -404,7 +407,7 @@ public partial class Territory
             }
         }
         Paint();
-        StartCoroutine(Glide(civ, button, start, end));
+        StartCoroutine(Glide(civ, pin, start, home));
         civ.Moved(Phrase(from), Phrase(_map.BiomeAt(home)), before, LivableOf(civ), dead, dead ? moveDelay : moveDelay / 2);
     }
 
@@ -419,16 +422,14 @@ public partial class Territory
         return BiomeMap.IsWater(biome) ? "island" : biome.ToString().ToLowerInvariant();
     }
 
-    private IEnumerator Glide(Civilisation civ, RectTransform button, Vector2 start, Vector2 end)
+    private IEnumerator Glide(Civilisation civ, OnPlanet pin, Vector2 start, Vector2 end)
     {
-        float z = button.position.z;
-        for (float t = 0f; t < 1f && button != null; t += Time.deltaTime / moveSeconds)
+        for (float t = 0f; t < 1f && pin != null; t += Time.deltaTime / moveSeconds)
         {
-            Vector3 at = _map.WorldPoint(Vector2.Lerp(start, end, Mathf.SmoothStep(0f, 1f, t)));
-            button.position = new Vector3(at.x, at.y, z);
+            pin.at = Vector2.Lerp(start, end, Mathf.SmoothStep(0f, 1f, t));
             yield return null;
         }
-        if (button != null)
-            KeepOnScreen.PlaceAt(button, _map.WorldPoint(civ.data.city));
+        if (pin != null)
+            pin.at = civ.data.city;
     }
 }

@@ -32,6 +32,9 @@ public class JsonParser : MonoBehaviour
         /// Words of the latest sentences told to this civilisation, newest first: they shape its painting style.
         /// </summary>
         public List<string> styleWords;
+        /// <summary>How much the sentences that taught it new words spoke for religion, social life, science and
+        /// conquest, the latest ones most: the style of the civilisation's window (see SentenceLook).</summary>
+        public Vector4 wordStyle;
         /// <summary>This civilisation's journal: its founding, the sentences it heard, its research and discoveries.</summary>
         public List<JournalEntry> journal;
         /// <summary>The civilisation's name, invented when it's founded (its object is only numbered).</summary>
@@ -90,10 +93,12 @@ public class JsonParser : MonoBehaviour
         public List<string> secrets;
         /// <summary>The year from which this civilisation may send another envoy.</summary>
         public int nextEnvoyYear;
+        /// <summary>The year from which the player may have it send another expedition.</summary>
+        public int nextExpeditionYear;
         /// <summary>In the player's own data: the task under way (Goals id), and those done in this world.</summary>
         public string goal;
         public List<string> goalsDone;
-        /// <summary>Where the city moved on the map (0,0: still where it was founded), the year from which it may
+        /// <summary>Where the city moved on the map (0,0: not placed yet), the year from which it may
         /// move again, and true once the player was warned that its land wears out.</summary>
         public Vector2 city;
         public int nextMoveYear;
@@ -105,7 +110,30 @@ public class JsonParser : MonoBehaviour
         /// <summary>What it keeps from old ruins (see Relics), and the year of its museum's next exhibition.</summary>
         public List<Relics.Relic> relics;
         public int nextExhibitionYear;
+        /// <summary>How many people they are (0: not counted yet), and the most they ever were (see Population).</summary>
+        public long people;
+        public long mostPeople;
+        /// <summary>The situations they are or were in, each with the law they made for it (see Laws).</summary>
+        public List<SituationState> situations;
+        /// <summary>The year a plague last struck them unprotected (0: never).</summary>
+        public int lastPlagueYear;
     };
+
+    /// <summary>How a civilisation stands in one of Laws' situations.</summary>
+    [Serializable]
+    public class SituationState
+    {
+        /// <summary>The situation (Laws id), and the law in force for it, or empty.</summary>
+        public string id;
+        public string law;
+        public int lawYear;
+        /// <summary>True while it lasts, and the year it last began or ended.</summary>
+        public bool active;
+        public int since;
+        /// <summary>The year the player was last told, and the next one it brings trouble if there is no law.</summary>
+        public int told;
+        public int nextTrouble;
+    }
 
     /// <summary>One entry of a civilisation's journal.</summary>
     [Serializable]
@@ -113,7 +141,7 @@ public class JsonParser : MonoBehaviour
     {
         /// <summary>The year (game turn) it happened.</summary>
         public int year;
-        /// <summary>founding, sentence, research, discovery, word, event, era or end.</summary>
+        /// <summary>founding, sentence, research, discovery, word, event, law, era or end.</summary>
         public string kind;
         public string title;
         public string text;

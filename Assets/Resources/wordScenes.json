@@ -186,6 +186,7 @@
 {"word": "map", "scene": "an unfolded map", "style": "fine winding ink lines"},
 {"word": "compass", "scene": "a round compass with a needle", "style": "a sharp pointed star"},
 {"word": "coast", "scene": "a sandy beach with waves", "style": "a jagged edge between blue and land"},
+{"word": "road", "scene": "a straight paved stone road between green fields", "style": "long straight lines meeting far away"},
 {"word": "route", "scene": "a winding road going far away", "style": "a dotted curving trail"},
 {"word": "horizon", "scene": "the sun setting over a flat sea", "style": "one wide horizontal line"},
 {"word": "stage", "scene": "a theatre stage with red curtains", "style": "a bright rectangle in the centre"},

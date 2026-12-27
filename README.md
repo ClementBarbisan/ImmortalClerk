@@ -8,12 +8,17 @@ generated while you play, by AI models running on a server you host yourself.
 
 ## How it plays
 
-- **Speak.** Click a civilisation on the map, then build a sentence from a subject, a verb and an object. Each word
+- **Explore the planet.** Drag it to turn it, and use the mouse wheel to come closer.
+- **Speak.** Click a civilisation's name, then build a sentence from a subject, a verb and an object. Each word
   pulls the civilisation towards religion, social life, science or conquest.
 - **Watch it change.** Combined words lead to discoveries, which bring new words. Trust decides how much a
   civilisation listens to you.
-- **Live with the consequences.** Civilisations wear out their land, move, trade, ally, go to war, and dig up the
-  ruins of those that came before them.
+- **Turn words into laws.** War, hunger, plague, crowded lands or a strong leaning can call for a law, and the right word
+  makes one. Civilisations with a strong social life vote on it first.
+- **Live with the consequences.** Populations grow and shrink. Civilisations wear out their land, move, ally, go to war,
+  and dig up the ruins of those that came before them.
+- **Watch them travel.** Expeditions cross the planet on foot, by sea or by air. They can swap words or quarrel when they
+  meet, and nomads carry words from one civilisation to another.
 - **Reach an ending.** There are six ways to win, from space flight to a lasting peace, and three ways to lose.
 
 The full rules are in the game, under **How to play** in the start menu. The game saves itself, and a world can be
@@ -44,8 +49,11 @@ desktop build:
 {"url": "http://127.0.0.1:8790", "key": "your-key"}
 ```
 
-The key must be one of the `"keys"` in `Server/server_config.json`. The root file is ignored by git: keep real keys there,
-not in `Assets/Resources/generationServer.json`, which is built into the game.
+The key must be one of the `"keys"` in `Server/server_config.json`. When that list is empty, the server needs no key: don't
+expose it through a tunnel like that, or anyone with the address can use your GPU.
+
+The root file is ignored by git: keep real keys there, not in `Assets/Resources/generationServer.json`, which is built
+into the game.
 
 ### Install the server on another computer
 

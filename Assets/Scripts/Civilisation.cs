@@ -63,6 +63,8 @@ public partial class Civilisation : MonoBehaviour
     [Tooltip("The fewest years between two age stories, even when the sliders move a lot.")]
     [SerializeField] private int _minYearsPerAge = 20;
     private bool _writingAge;
+    /// <summary>The colours and ornaments this civilisation's window takes from the sentences that taught it words.</summary>
+    private SentenceLook _look;
     private readonly Dictionary<string, Sprite> _techSprites = new Dictionary<string, Sprite>();
     private readonly Dictionary<string, Sprite> _wordSprites = new Dictionary<string, Sprite>();
     private const string WordFolder = "_words";
@@ -93,7 +95,7 @@ public partial class Civilisation : MonoBehaviour
 
     public void OpenCivilisation()
     {
-        if (_trustIndice.value < RefusesUnder || done)
+        if (ClosesDoor)
         {
             Notifications.Instance.gameObject.SetActive(true);
             Notifications.Instance.AddText(DisplayName + " don't want to deal with you anymore!");
@@ -202,6 +204,10 @@ public partial class Civilisation : MonoBehaviour
                 _imageGenerator.GenerateSharedImages(JsonParser.Instance.GetData().TechnologyTree, AllUsableWords()));
         }
 
+        _look = gameObject.AddComponent<SentenceLook>();
+        if (data.wordStyle == Vector4.zero)
+            RecallStyle();
+        _look.Show(data.wordStyle);
         ArrangeWindow();
         BuildResearchPanel();
         AddTreeButton();
@@ -456,16 +462,17 @@ public partial class Civilisation : MonoBehaviour
             gauge.anchorMin = gauge.anchorMax = new Vector2(x, GaugeRow);
             gauge.anchoredPosition = Vector2.zero;
             // All labels at the same height (the trust one sat lower), on one line, shrinking to fit
-            // between their neighbours rather than wrapping.
+            // between their neighbours rather than wrapping. The theme may have dressed the gauge already.
             foreach (TMP_Text label in gauge.GetComponentsInChildren<TMP_Text>(true))
             {
-                label.rectTransform.anchoredPosition = new Vector2(0f, -45f);
+                label.rectTransform.anchoredPosition = new Vector2(0f, -45f - ArtNouveauTheme.LabelDrop(gauges[i]));
                 label.rectTransform.sizeDelta = new Vector2(136f, 50f);
                 label.textWrappingMode = TextWrappingModes.NoWrap;
                 label.alignment = TextAlignmentOptions.Center;
                 label.enableAutoSizing = true;
                 label.fontSizeMin = 12f;
                 label.fontSizeMax = 20f;
+                TextPlate.Behind(label);
             }
         }
 
@@ -716,21 +723,15 @@ public partial class Civilisation : MonoBehaviour
                        ? " Their land is worn out and feeds them badly." : ""),
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
             values = (_imageGenerator.DescribeLeanings(_currentValues) + " " +
-                      Concepts.Describe(Concepts.Of(data))).Trim(),
+                      Concepts.Describe(Concepts.Of(data)) + " " + DescribeLaws()).Trim(),
             technology = technology,
             words = words,
             year = Player.Instance != null ? Player.Instance.turn : -1
         };
     }
 
-    /// <summary>Where a civilisation's button sits on the map, from 0,0 (bottom left) to 1,1 (top right).</summary>
-    private static Vector2 MapPosition(Civilisation civ)
-    {
-        Vector3 position = civ.OpenButton.transform.position;
-        if (BiomeMap.Instance != null && BiomeMap.Instance.Ready)
-            return BiomeMap.Instance.MapPoint(position);
-        return new Vector2(Mathf.Clamp01(position.x / Screen.width), Mathf.Clamp01(position.y / Screen.height));
-    }
+    /// <summary>Where a civilisation's city stands on the map, from 0,0 (bottom left) to 1,1 (top right).</summary>
+    private static Vector2 MapPosition(Civilisation civ) => Planet.PlaceOf(civ);
 
     public void AddTurn()
     {
@@ -767,7 +768,7 @@ public partial class Civilisation : MonoBehaviour
                             "It came with the discovery of " + tech.name +
                             (string.IsNullOrEmpty(tech.imagePhrase)
                                 ? "."
-                                : ", taught by the sentence \"" + tech.imagePhrase + "\"."), null, newWord);
+                                : ". Of its words, it is among the closest to the sentence that taught them, \"" + tech.imagePhrase + "\"."), null, newWord);
                     TakeConcept(tech.name);
                     DiscoveredForRelics(tech.name);
                     if (tech.name == "aerospatial")
@@ -886,6 +887,7 @@ public partial class Civilisation : MonoBehaviour
         }
         WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
             valuesBefore);
+        CheckLaw(sentence);
         bool secret = CheckSecret(sentence);
         UpdateValueEvents();
         CheckCollapse();
@@ -903,6 +905,41 @@ public partial class Civilisation : MonoBehaviour
         {
             Destroy(_words[i].gameObject);
         }
+    }
+
+    /// <summary>
+    /// A sentence taught this civilisation a new word: its window takes the style of it, and the player hears of it
+    /// when it shows.
+    /// </summary>
+    private void ChangeStyle(List<string> sentence)
+    {
+        data.wordStyle = SentenceLook.Add(data.wordStyle, VoiceOf(sentence));
+        if (_look != null && _look.Show(data.wordStyle))
+            Notify(DisplayName + " : the words \"" + string.Join(" ", sentence) + "\" give them a style of " +
+                   _look.StyleName + ".");
+    }
+
+    /// <summary>The style of a game saved before there were any: from the sentences that led to what they know.</summary>
+    private void RecallStyle()
+    {
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
+            if (tech.learned && !string.IsNullOrEmpty(tech.imagePhrase))
+                data.wordStyle = SentenceLook.Add(data.wordStyle, VoiceOf(new List<string>(tech.imagePhrase.Split(' '))));
+    }
+
+    /// <summary>What a sentence (subject, verb, object) speaks for, from its words' values.</summary>
+    private Vector4 VoiceOf(List<string> sentence)
+    {
+        if (sentence.Count != 3)
+            return Vector4.zero;
+        Vector4 subject = Vector4.zero, verb = Vector4.zero, obj = Vector4.zero;
+        foreach (JsonParser.Technos tech in data.TechnologyTree)
+        {
+            subject += tech.words.subjects.Find(x => x.name == sentence[0])?.value ?? Vector4.zero;
+            verb += tech.words.verbs.Find(x => x.name == sentence[1])?.value ?? Vector4.zero;
+            obj += tech.words.objects.Find(x => x.name == sentence[2])?.value ?? Vector4.zero;
+        }
+        return SentenceLook.Voice(subject, verb, obj);
     }
 
     /// <summary>
@@ -1188,6 +1225,9 @@ public partial class Civilisation : MonoBehaviour
                 word.useable = true;
                 RefreshWordLists();
                 PaintLearnedWord(wordName, techName, sentence);
+                // The sentence was told to one civilisation: the word travels to the others, not its style.
+                if (taughtTo == null || taughtTo == this)
+                    ChangeStyle(sentence);
                 string how = taughtTo == null || taughtTo == this
                     ? "A word keeper taught it to them with the sentence \"" + string.Join(" ", sentence) + "\"."
                     : "A word keeper taught it to the " + taughtTo.DisplayName + " people with the sentence \"" +
@@ -1313,11 +1353,17 @@ public partial class Civilisation : MonoBehaviour
 
     private float ComputeNextTrustIndice()
     {
+        return AfterNeglect(TrustBeforeSilence());
+    }
+
+    /// <summary>The trust they would have if the player had never stopped speaking to them.</summary>
+    private float TrustBeforeSilence()
+    {
         float balance = 100f - (Mathf.Max(Mathf.Max(_currentValues.x, _currentValues.y),
                                     Mathf.Max(_currentValues.z, _currentValues.w)) -
                                 Mathf.Min(Mathf.Min(_currentValues.x, _currentValues.y),
                                     Mathf.Min(_currentValues.z, _currentValues.w)));
-        return AfterNeglect(Mathf.Clamp(balance + data.trustBonus - data.clash, 0f, 100f));
+        return Mathf.Clamp(balance + data.trustBonus - data.clash, 0f, 100f);
     }
 
     // ---------------------------------------------------------------- Lands
@@ -1356,6 +1402,7 @@ public partial class Civilisation : MonoBehaviour
             _landsConverted++;
         if (holder == null)
             return;
+        TakePeopleOf(holder);
         Sway(conquest ? _landConqueredShift : _landConvertedShift);
         if (conquest && Random.value < _conquestWordChance)
             BorrowWord(holder, "They took it from the " + holder.DisplayName + " people, with one of their lands.");
@@ -1398,7 +1445,7 @@ public partial class Civilisation : MonoBehaviour
         if (_landsLost > 0) changes.Add(_landsLost + " lost to neighbours");
         _landsConquered = _landsConverted = _landsLost = 0;
         string relations = Diplomacy.Describe(this);
-        return "They hold " + LandCount() + " lands" +
+        return "They are about " + CountPeople(People) + " people. They hold " + LandCount() + " lands" +
                (changes.Count > 0 ? " (" + string.Join(", ", changes) + ")." : ", as before.") +
                (relations != null ? " " + relations : "");
     }
@@ -1452,15 +1499,16 @@ public partial class Civilisation : MonoBehaviour
         if (shift != null)
             text.Append(" Their leanings moved: ").Append(shift).Append('.');
         if (tech != null && !tech.earnsWord)
-            text.Append(" Once they master it, they will learn one of its words; they didn't trust you enough " +
+            text.Append(" Once they master it, they will learn the word of it that fits your sentence best; they didn't trust you enough " +
                         "to take a second (trust ").Append(Mathf.RoundToInt(_trustIndice.value)).Append("%).");
         else if (tech != null)
-            text.Append(" Once they master it, they will learn two of its words.");
+            text.Append(" Once they master it, they will learn the two words of it that fit your sentence best.");
         _journal.Add(kind, title, text.ToString(), tech != null ? tech.name : null);
     }
 
     /// <summary>
-    /// When a research ends, the civilisation learns the technology's first word it doesn't know, so the
+    /// When a research ends, the civilisation learns the technology's word that fits the
+    /// sentence that taught it best (WordSense), among those it doesn't know, so the
     /// new category always shows in its lists; if they trusted the player enough when the research began,
     /// they learn a second one. Each is painted over this civilisation's images of the sentence that taught
     /// the technology. Returns the words learned.
@@ -1473,17 +1521,19 @@ public partial class Civilisation : MonoBehaviour
         data.extraWords = 0;
         List<JsonParser.Word> words = tech.words.subjects.Count > 0 ? tech.words.subjects
             : tech.words.verbs.Count > 0 ? tech.words.verbs : tech.words.objects;
-        for (int n = 0; n < count; n++)
-        {
-            JsonParser.Word next = words.Find(x => !x.useable);
-            if (next == null)
-                break;
-            LearnNextWord(words);
-            learned.Add(next.name);
-        }
         List<string> sentence = string.IsNullOrEmpty(tech.imagePhrase)
             ? new List<string>()
             : new List<string>(tech.imagePhrase.Split(' '));
+        foreach (JsonParser.Word next in WordSense.Closest(words, sentence, tech, data.TechnologyTree))
+        {
+            if (learned.Count >= count)
+                break;
+            next.useable = true;
+            Notifications.Instance.AddText(DisplayName + " : new word " + next.name);
+            learned.Add(next.name);
+        }
+        if (learned.Count > 0)
+            ChangeStyle(sentence);
         // Only this civilisation knows the new words: it paints them over its own images of this sentence.
         foreach (string word in learned)
             PaintLearnedWord(word, tech.name, sentence);
@@ -1545,17 +1595,6 @@ public partial class Civilisation : MonoBehaviour
         else if (tmpStruct.type == "conquest")
             time *= 1 - (_conquest.value / 100f);
         return (time);
-    }
-
-    /// <summary>This civilisation learns the first word of the list it doesn't know yet, if any.</summary>
-    private void LearnNextWord(List<JsonParser.Word> words)
-    {
-        JsonParser.Word next = words.Find(x => !x.useable);
-        if (next == null)
-            return;
-        next.useable = true;
-        Notifications.Instance.gameObject.SetActive(true);
-        Notifications.Instance.AddText(DisplayName + " : new word " + next.name);
     }
 
 

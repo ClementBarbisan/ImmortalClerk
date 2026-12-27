@@ -3345,8 +3345,10 @@ MonoBehaviour:
   _clashTrust: 6
   _yearsPerClashPoint: 3
   _neglectAfter: 45
-  _neglectPerYear: 0.5
-  _maxNeglect: 40
+  _neglectPerYear: 0.8
+  _neglectGrowth: 0.06
+  _mostNeglectPerYear: 2.5
+  _maxNeglect: 100
   _neglectForgiven: 0.5
   _driftPerYear: 0
   _silentDrift: 0.005

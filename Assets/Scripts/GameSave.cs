@@ -46,6 +46,10 @@ public static class GameSave
         public List<int> truceYears = new List<int>();
         public List<string> estranged = new List<string>();
         public List<int> estrangedYears = new List<int>();
+        /// <summary>The last time each two talked on the way, and the nomads (see Meetings.cs, Nomads.cs).</summary>
+        public List<string> meetings = new List<string>();
+        public List<int> meetingYears = new List<int>();
+        public List<Diplomacy.NomadCamp> nomads = new List<Diplomacy.NomadCamp>();
     }
 
     /// <summary>To raise when an older save can no longer be read.</summary>

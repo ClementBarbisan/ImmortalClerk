@@ -7,7 +7,7 @@ using UnityEngine.UI;
 /// or the sky (aeronautic) sends an expedition to another civilisation every so often; what comes of it
 /// follows its leanings:
 /// - its ideas weigh on each choice (Concepts): greed and pride towards war, altruism and hope towards alliances;
-/// - a high conquest declares war;
+/// - a high conquest sends them more often, and declares war;
 /// - a high social life, or close values, offers an alliance, which the other accepts unless it is warlike;
 /// - otherwise the explorers just meet the other people.
 /// Allies never take each other's lands. At war, a civilisation that can cross the sea can conquer its
@@ -17,10 +17,10 @@ using UnityEngine.UI;
 /// The player can end both, from the Relations window: a people that trusts them enough asks its enemy for
 /// peace (followed by a truce) or leaves an alliance, and trusts them a little less for it.
 /// A people that trusts the player enough also sends envoys with three words of theirs (EnvoyWindow, Deliver).
-/// The expeditions travel across the map, and alliances and wars are drawn as lines between the cities.
+/// The expeditions travel across the map (Travellers.cs), and alliances and wars are drawn as lines between the cities.
 /// </summary>
 [RequireComponent(typeof(Territory))]
-public class Diplomacy : MonoBehaviour
+public partial class Diplomacy : MonoBehaviour
 {
     public static Diplomacy Instance { get; private set; }
 
@@ -28,8 +28,12 @@ public class Diplomacy : MonoBehaviour
     public string[] expeditionTechs = { "navigation", "aeronautic" };
     [Tooltip("Years between two expeditions of a civilisation, min and max.")]
     public Vector2Int yearsBetweenExpeditions = new Vector2Int(25, 50);
-    [Tooltip("How much longer between two caravans, for peoples that only travel on foot (they know herding).")]
+    [Tooltip("How much longer between two caravans, for peoples that only travel on foot (they know herding or roads).")]
     [Min(1f)] public float caravanYears = 1.6f;
+    [Tooltip("How many times more often a people of high conquest sends expeditions, at a conquest just high, and at 100.")]
+    public Vector2 conquestExpeditions = new Vector2(1.6f, 3f);
+    [Tooltip("How much faster travellers on foot go once their people knows the word \"road\".")]
+    [Min(1f)] public float roadPace = 1.6f;
     [Tooltip("Shortest war, in years.")]
     [Min(0)] public int minWarYears = 30;
     [Tooltip("A social life from this value on offers an alliance.")]
@@ -51,6 +55,13 @@ public class Diplomacy : MonoBehaviour
     [Range(0f, 100f)] public float envoyTrust = 30f;
     [Tooltip("Years before the same people sends another envoy.")]
     [Min(0)] public int yearsBetweenEnvoys = 12;
+    [Tooltip("The trust a people needs in the player to send an expedition when told to.")]
+    [Range(0f, 100f)] public float expeditionTrust = 30f;
+    [Tooltip("Years before the player can have the same people send another expedition (those they send themselves " +
+             "don't count).")]
+    [Min(0)] public int yearsBetweenSent = 15;
+    [Tooltip("Chance that explorers sent by the player find old ruins, when there are some they can reach.")]
+    [Range(0f, 1f)] public float exploreLuck = 0.5f;
     [Tooltip("From this tone on (social life minus conquest of the whole sentence), a message is kind.")]
     public float kindTone = 10f;
     [Tooltip("Under this tone, a message is harsh.")]
@@ -59,33 +70,18 @@ public class Diplomacy : MonoBehaviour
     public float movingTone = 24f;
     [Tooltip("How much of the words' values moves the people that hears them.")]
     [Range(0f, 1f)] public float messageImpact = 0.25f;
-    [Header("Map")]
-    [Tooltip("Seconds an expedition takes to cross the map.")]
-    public float travelSeconds = 3f;
-    [Tooltip("Size of an expedition or an envoy on the map.")]
-    public float travellerSize = 26f;
-
     private static readonly Color AllianceColour = new Color(0.30f, 0.62f, 0.38f, 0.9f);
     private static readonly Color WarColour = new Color(0.62f, 0.13f, 0.15f, 0.95f);
 
-    private class Expedition
-    {
-        public Civilisation from;
-        public Civilisation to;
-        public float progress;
-        public RectTransform marker;
-        /// <summary>The words an envoy carries, or null for an expedition, and what they are worth.</summary>
-        public string message;
-        public Vector4 meaning;
-    }
-
     private readonly Dictionary<Civilisation, int> _nextExpedition = new Dictionary<Civilisation, int>();
+    /// <summary>Years a warlike people gained on its next expedition.</summary>
+    private readonly Dictionary<Civilisation, float> _hurry = new Dictionary<Civilisation, float>();
+    private int _lastYear = -1;
     private readonly Dictionary<string, int> _warStarted = new Dictionary<string, int>();
     // The year each truce ends, and the year from which former allies may be friends again.
     private readonly Dictionary<string, int> _truces = new Dictionary<string, int>();
     private readonly Dictionary<string, int> _estranged = new Dictionary<string, int>();
-    private readonly List<Expedition> _travelling = new List<Expedition>();
-    private readonly Dictionary<string, Image> _lines = new Dictionary<string, Image>();
+    private readonly Dictionary<string, PlanetLine> _lines = new Dictionary<string, PlanetLine>();
     private RectTransform _layer;
     private Territory _territory;
 
@@ -99,6 +95,7 @@ public class Diplomacy : MonoBehaviour
         Read(saved.wars, saved.warYears, _warStarted);
         Read(saved.truces, saved.truceYears, _truces);
         Read(saved.estranged, saved.estrangedYears, _estranged);
+        Read(saved.meetings, saved.meetingYears, _lastMeeting);
     }
 
     private static void Read(List<string> keys, List<int> years, Dictionary<string, int> into)
@@ -131,6 +128,7 @@ public class Diplomacy : MonoBehaviour
         Write(_warStarted, state.wars, state.warYears);
         Write(_truces, state.truces, state.truceYears);
         Write(_estranged, state.estranged, state.estrangedYears);
+        SaveNomads(state);
     }
 
     // ---------------------------------------------------------------- Relations
@@ -338,21 +336,27 @@ public class Diplomacy : MonoBehaviour
             if (civ.done)
                 continue;
             bool ships = CanSendExpeditions(civ);
-            if (!ships && !Knows(civ, "herding"))
+            if (!ships && !WalksFar(civ))
                 continue;
+            // While conquest is high, the wait for the next one goes by faster.
+            if (Year > _lastYear && _lastYear >= 0 && _nextExpedition.ContainsKey(civ) && civ.Warlike >= _territory.highValue)
+                _hurry[civ] = (_hurry.TryGetValue(civ, out float hurry) ? hurry : 0f) + (Year - _lastYear) *
+                    (Mathf.Lerp(conquestExpeditions.x, conquestExpeditions.y, Mathf.InverseLerp(_territory.highValue, 100f, civ.Warlike)) - 1f);
             if (!_nextExpedition.TryGetValue(civ, out int next))
             {
                 // The first expedition leaves soon after they learn how.
                 _nextExpedition[civ] = Year + Random.Range(2, 6);
                 continue;
             }
-            if (Year < next)
+            if (Year + (_hurry.TryGetValue(civ, out float gained) ? gained : 0f) < next)
                 continue;
+            _hurry.Remove(civ);
             _nextExpedition[civ] = Year + Mathf.Max(1, Mathf.RoundToInt(
                 Random.Range(yearsBetweenExpeditions.x, yearsBetweenExpeditions.y + 1) * civ.Nature.travelYears *
                 (ships ? 1f : caravanYears)));
             Launch(civ, civs, ships);
         }
+        _lastYear = Year;
         EndWars(civs);
         MoveExpeditions();
         DrawRelations(civs);
@@ -382,41 +386,62 @@ public class Diplomacy : MonoBehaviour
             pool = ruins;
         if (pool.Count == 0)
             return;
-        Civilisation to = pool[Random.Range(0, pool.Count)];
-        Notifications.Instance.AddText(from.DisplayName + " sends " + (ships ? "an expedition" : "a caravan") +
-                                       " to " + to.DisplayName + ".");
-        _travelling.Add(new Expedition { from = from, to = to, marker = MakeMarker(!ships ? "caravan" : Knows(from, "aeronautic") ? "balloon" : "boat") });
+        Visit(from, pool[Random.Range(0, pool.Count)], ships);
     }
 
-    private void MoveExpeditions()
+    /// <summary>Why the player can't have a people send an expedition now, or null if it can.</summary>
+    public string WhyNoExpedition(Civilisation from)
     {
-        if (Player.Instance != null && Player.Instance.Paused)
-            return;
-        for (int i = _travelling.Count - 1; i >= 0; i--)
-        {
-            Expedition e = _travelling[i];
-            e.progress += Time.deltaTime / Mathf.Max(0.1f, travelSeconds);
-            if (e.from == null || e.to == null)
-            {
-                Destroy(e.marker.gameObject);
-                _travelling.RemoveAt(i);
-                continue;
-            }
-            Vector2 a = MapLocal(e.from), b = MapLocal(e.to);
-            // A gentle arc, like a ship's route.
-            Vector2 middle = (a + b) / 2f + Vector2.Perpendicular(b - a) * 0.15f;
-            float t = Mathf.Clamp01(e.progress);
-            e.marker.anchoredPosition = Vector2.Lerp(Vector2.Lerp(a, middle, t), Vector2.Lerp(middle, b, t), t);
-            e.marker.localScale = new Vector3(b.x < a.x ? -1f : 1f, 1f, 1f);
-            if (e.progress < 1f)
-                continue;
-            Destroy(e.marker.gameObject);
-            _travelling.RemoveAt(i);
-            if (e.message != null)
-                Deliver(e.from, e.to, e.message, e.meaning);
-            else
-                Arrive(e.from, e.to);
-        }
+        if (from.Trust < expeditionTrust)
+            return "They trust you too little to leave home for you (" + Mathf.FloorToInt(from.Trust) + " of " +
+                   Mathf.RoundToInt(expeditionTrust) + ").";
+        int wait = from.data.nextExpeditionYear - Year;
+        return wait > 0 ? "Their next expedition will be ready in " + wait + (wait == 1 ? " year." : " years.") : null;
+    }
+
+    /// <summary>Whether a people knows how to get to another: with ships or wings, or with herds or roads on the same land.</summary>
+    public bool CanReach(Civilisation from, Civilisation to)
+    {
+        return CanSendExpeditions(from) || (WalksFar(from) && _territory.SameLand(from, to));
+    }
+
+    /// <summary>On foot, herds or roads take a people anywhere on its land; without them it stays near its city.</summary>
+    public static bool WalksFar(Civilisation civ)
+    {
+        return Knows(civ, "herding") || KnowsRoads(civ);
+    }
+
+    private static bool KnowsRoads(Civilisation civ)
+    {
+        return civ.data.TechnologyTree.Exists(x => x.words.objects.Exists(w => w.name == "road" && w.useable));
+    }
+
+    /// <summary>The player has a people visit another, or the ruins of a fallen one. False if it can't.</summary>
+    public bool SendExpedition(Civilisation from, Civilisation to)
+    {
+        if (from.done || WhyNoExpedition(from) != null || !CanReach(from, to))
+            return false;
+        from.data.nextExpeditionYear = Year + yearsBetweenSent;
+        Visit(from, to, CanSendExpeditions(from));
+        return true;
+    }
+
+    /// <summary>The player has a people explore the world, where old ruins may be hidden. False if it can't.</summary>
+    public bool SendExplorers(Civilisation from)
+    {
+        if (from.done || WhyNoExpedition(from) != null || !_territory.SendExplorers(from, exploreLuck))
+            return false;
+        from.data.nextExpeditionYear = Year + yearsBetweenSent;
+        Notifications.Instance.AddText(from.DisplayName + " sends explorers into the unknown.");
+        return true;
+    }
+
+    private void Visit(Civilisation from, Civilisation to, bool ships)
+    {
+        Notifications.Instance.AddText(from.DisplayName + " sends " + (ships || !Knows(from, "herding") ? "an expedition" : "a caravan") +
+                                       " to " + to.DisplayName + ".");
+        Depart(new Expedition { from = from, to = to, purpose = "to " + to.DisplayName, returns = true,
+            arrive = () => Arrive(from, to) }, _territory.WayTo(from, _territory.CityAt(to)));
     }
 
     // ---------------------------------------------------------------- Envoys
@@ -466,8 +491,9 @@ public class Diplomacy : MonoBehaviour
         from.data.nextEnvoyYear = Year + yearsBetweenEnvoys;
         string message = words[0].name + " " + words[1].name + " " + words[2].name;
         Notifications.Instance.AddText(from.DisplayName + " sends an envoy to " + to.DisplayName + ": \"" + message + "\".");
-        _travelling.Add(new Expedition { from = from, to = to, message = message, meaning = MessageOf(words),
-            marker = MakeMarker("bird") });
+        Vector4 meaning = MessageOf(words);
+        Depart(new Expedition { from = from, to = to, purpose = "envoy to " + to.DisplayName, pace = 2f, isEnvoy = true,
+            arrive = () => Deliver(from, to, message, meaning) }, "bird");
         return true;
     }
 
@@ -664,24 +690,10 @@ public class Diplomacy : MonoBehaviour
         }
     }
 
-    private Vector2 MapLocal(Civilisation civ)
-    {
-        Vector3 local = Layer.InverseTransformPoint(civ.OpenButton.transform.position);
-        return new Vector2(local.x, local.y) - Layer.rect.center;
-    }
+    /// <summary>A place of the map (0..1) laid flat, in canvas units from its centre: how far things are is told there.</summary>
+    private Vector2 Flat(Vector2 at) => Vector2.Scale(at - new Vector2(0.5f, 0.5f), Layer.rect.size);
 
-    private RectTransform MakeMarker(string drawing)
-    {
-        GameObject go = new GameObject("Art Nouveau expedition", typeof(RectTransform), typeof(Image));
-        RectTransform rect = (RectTransform)go.transform;
-        rect.SetParent(Layer, false);
-        rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-        rect.sizeDelta = new Vector2(travellerSize, travellerSize);
-        Image image = go.GetComponent<Image>();
-        image.sprite = LivingMap.Drawing(drawing);
-        image.raycastTarget = false;
-        return rect;
-    }
+    private Vector2 MapLocal(Civilisation civ) => Flat(Planet.PlaceOf(civ));
 
     /// <summary>A line between the cities of each pair of allies (green) or enemies (red).</summary>
     private void DrawRelations(Civilisation[] civs)
@@ -697,27 +709,23 @@ public class Diplomacy : MonoBehaviour
                     continue;
                 string key = Key(a, b);
                 shown.Add(key);
-                if (!_lines.TryGetValue(key, out Image line) || line == null)
+                if (!_lines.TryGetValue(key, out PlanetLine line) || line == null)
                 {
-                    GameObject go = new GameObject("Art Nouveau relation", typeof(RectTransform), typeof(Image));
+                    GameObject go = new GameObject("Art Nouveau relation", typeof(RectTransform), typeof(CanvasRenderer),
+                        typeof(PlanetLine));
                     go.transform.SetParent(Layer, false);
-                    line = go.GetComponent<Image>();
+                    line = go.GetComponent<PlanetLine>();
                     line.raycastTarget = false;
+                    UiKit.Stretch(line.rectTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                     _lines[key] = line;
                 }
-                line.color = war ? WarColour : AllianceColour;
-                Vector2 from = MapLocal(a), to = MapLocal(b);
-                RectTransform rect = line.rectTransform;
-                rect.anchorMin = rect.anchorMax = new Vector2(0.5f, 0.5f);
-                rect.anchoredPosition = (from + to) / 2f;
                 // War lines pulse.
                 float thickness = war ? 4f + Mathf.PingPong(Time.time * 4f, 2f) : 3f;
-                rect.sizeDelta = new Vector2(Vector2.Distance(from, to), thickness);
-                rect.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(to.y - from.y, to.x - from.x) * Mathf.Rad2Deg);
+                line.Draw(Planet.PlaceOf(a), Planet.PlaceOf(b), thickness, war ? WarColour : AllianceColour);
             }
         }
         List<string> gone = new List<string>();
-        foreach (KeyValuePair<string, Image> pair in _lines)
+        foreach (KeyValuePair<string, PlanetLine> pair in _lines)
             if (!shown.Contains(pair.Key))
                 gone.Add(pair.Key);
         foreach (string key in gone)

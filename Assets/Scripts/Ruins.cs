@@ -564,7 +564,7 @@ public partial class Territory
     [Tooltip("Artefacts in each of them (each comes with a word).")]
     [Range(1, 6)] public int artefactsEach = 3;
     [Tooltip("Chance to find ruins each year: on a people's own lands, a walk away from its city, and anywhere else on " +
-             "its land (once it knows herding) or over the sea (with ships or flight).")]
+             "its land (once it knows herding or roads) or over the sea (with ships or flight).")]
     [Range(0f, 1f)] public float findOnOwnLand = 0.15f;
     [Range(0f, 1f)] public float findNearby = 0.02f;
     [Range(0f, 1f)] public float findFarAway = 0.008f;
@@ -582,6 +582,8 @@ public partial class Territory
     private int _ruinsYear;
     private RectTransform _ruinsLayer;
     private readonly HashSet<string> _marked = new HashSet<string>();
+    // Who is on the way to which ruins.
+    private readonly HashSet<string> _exploring = new HashSet<string>();
 
     /// <summary>The old ruins of this world, found or not.</summary>
     public List<Ruins.Site> Sites => _sites;
@@ -674,14 +676,19 @@ public partial class Territory
 
     private void SearchRuins(Civilisation civ, int year)
     {
-        HashSet<int> onFoot = null;
         foreach (Ruins.Site site in _sites)
         {
+            if (_exploring.Contains(civ.name + "|" + site.name))
+                continue;
             Ruins.Reading reading = site.readings.Find(r => r.people == civ.name);
             if (reading != null)
             {
-                if (reading.found < site.artefacts.Count && year >= reading.nextYear)
-                    DigUp(civ, site, reading, year);
+                if (reading.found < site.artefacts.Count && year >= reading.nextYear && CanGo(civ, site.at))
+                    Explore(civ, site, () =>
+                    {
+                        if (reading.found < site.artefacts.Count)
+                            DigUp(civ, site, reading, Player.Instance.turn);
+                    });
                 // They understand more than they did: they come back, and tell it otherwise.
                 else if (year - reading.toldYear >= retellAfterYears &&
                          civ.DiscoveriesInOrder().Count >= reading.knew + retellAfterDiscoveries)
@@ -695,18 +702,19 @@ public partial class Territory
             // Those of a fallen people are only found by an expedition (see Diplomacy).
             if (!string.IsNullOrEmpty(site.fallen))
                 continue;
+            // Never across the sea without ships or flight, not even to lands of their own.
+            if (!CanGo(civ, site.at))
+                continue;
             int cell = CellAt(site.at);
             float chance;
             if (_owner[cell] == civ)
                 chance = findOnOwnLand;
             else
             {
-                if (onFoot == null)
-                    onFoot = Reachable(_capital[civ]);
-                bool walk = onFoot.Contains(cell);
+                bool walk = CanWalk(CityAt(civ), site.at);
                 if (walk && Distance(cell, _capital[civ], _map.Aspect) <= ruinsWalk)
                     chance = findNearby;
-                else if ((walk && Learned(civ, "herding")) || Learned(civ, "navigation") || Learned(civ, "aeronautic"))
+                else if ((walk && Diplomacy.WalksFar(civ)) || Learned(civ, "navigation") || Learned(civ, "aeronautic"))
                     chance = findFarAway;
                 else
                     continue;
@@ -716,8 +724,80 @@ public partial class Territory
             if (Learned(civ, "archaeology"))
                 chance *= 2f;
             if (Random.value < chance)
-                FindRuins(civ, site, year);
+            {
+                if (Diplomacy.Instance != null)
+                    Notifications.Instance.AddText(civ.DisplayName + " sends explorers into the unknown.");
+                Explore(civ, site, () => FindRuins(civ, site, Player.Instance.turn));
+            }
         }
+    }
+
+    /// <summary>Explorers cross the map to the ruins, on foot when they can; found is what happens there.</summary>
+    private void Explore(Civilisation civ, Ruins.Site site, System.Action found)
+    {
+        if (Diplomacy.Instance == null)
+        {
+            found();
+            return;
+        }
+        string key = civ.name + "|" + site.name;
+        _exploring.Add(key);
+        Diplomacy.Instance.Explore(civ, site.at, WayTo(civ, site.at), () =>
+        {
+            _exploring.Remove(key);
+            found();
+        });
+    }
+
+    /// <summary>
+    /// Explorers sent by the player: with some luck they go straight to old ruins their people doesn't know yet,
+    /// otherwise they see the world and come home with stories. On foot they stay near home without herds, and on
+    /// their own land without ships or flight. False if there is nowhere to go.
+    /// </summary>
+    public bool SendExplorers(Civilisation civ, float luck)
+    {
+        if (_owner == null || Diplomacy.Instance == null || !_capital.ContainsKey(civ))
+            return false;
+        List<Ruins.Site> hidden = _sites.FindAll(s => string.IsNullOrEmpty(s.fallen) && InReach(civ, CellAt(s.at), s.at) &&
+            !_exploring.Contains(civ.name + "|" + s.name) && !s.readings.Exists(r => r.people == civ.name));
+        if (Learned(civ, "archaeology"))
+            luck *= 1.5f;
+        if (hidden.Count > 0 && Random.value < luck)
+        {
+            Ruins.Site site = hidden[Random.Range(0, hidden.Count)];
+            Explore(civ, site, () => FindRuins(civ, site, Player.Instance.turn));
+            return true;
+        }
+        List<int> places = PlacesToSee(civ);
+        if (places.Count == 0)
+            return false;
+        int pick = places[Random.Range(0, places.Count)];
+        Vector2 place = Centre(pick % _cols, pick / _cols);
+        Diplomacy.Instance.Explore(civ, place, WayTo(civ, place), civ.SawTheWorld);
+        return true;
+    }
+
+    /// <summary>Whether explorers can leave: a people on a small island needs ships.</summary>
+    public bool CanExplore(Civilisation civ) => _owner != null && _capital.ContainsKey(civ) && PlacesToSee(civ).Count > 0;
+
+    private List<int> PlacesToSee(Civilisation civ)
+    {
+        List<int> places = new List<int>();
+        for (int i = 0; i < _owner.Length; i++)
+        {
+            Vector2 at = Centre(i % _cols, i / _cols);
+            if (_isLand[i] && Distance(i, _capital[civ], _map.Aspect) > 0.08f && !BiomeMap.IsWater(_map.BiomeAt(at)) &&
+                InReach(civ, i, at))
+                places.Add(i);
+        }
+        return places;
+    }
+
+    /// <summary>Anywhere with ships or flight; otherwise where they can walk, and not far without herds or roads.</summary>
+    private bool InReach(Civilisation civ, int cell, Vector2 at)
+    {
+        return Diplomacy.Instance.CanSendExpeditions(civ) || (CanWalk(CityAt(civ), at) &&
+               (Diplomacy.WalksFar(civ) || Distance(cell, _capital[civ], _map.Aspect) <= ruinsWalk));
     }
 
     /// <summary>A people finds ruins: it tells their story its own way, digs up a first artefact and learns words.</summary>
@@ -789,8 +869,7 @@ public partial class Territory
         GameObject go = new GameObject("Art Nouveau ruins", typeof(RectTransform), typeof(Image), typeof(Button));
         RectTransform rect = (RectTransform)go.transform;
         rect.SetParent(_ruinsLayer, false);
-        rect.anchorMin = rect.anchorMax = site.at;
-        rect.anchoredPosition = fallen ? new Vector2(0f, -34f) : Vector2.zero;
+        OnPlanet.Pin(rect, site.at, fallen ? new Vector2(0f, -34f) : Vector2.zero);
         rect.sizeDelta = new Vector2(30f, 30f);
         Image image = go.GetComponent<Image>();
         image.sprite = LivingMap.Drawing("ruins");
@@ -822,6 +901,21 @@ public partial class Civilisation
     [Tooltip("How much finding ruins feeds the leaning they read them with, and each other artefact.")]
     [SerializeField, Min(0f)] private float _ruinsLean = 3f;
     [SerializeField, Min(0f)] private float _artefactLean = 1f;
+
+    /// <summary>Explorers found no ruins: they come home with stories.</summary>
+    public void SawTheWorld()
+    {
+        string[] stories =
+        {
+            "They found no ruins, but a very large rock. They talk of nothing else.",
+            "They found no ruins, and drew a map of all the places where there is nothing.",
+            "They found no ruins, but fruit nobody had seen before. Two of them were brave enough to taste it.",
+            "They found no ruins, and learned that the world goes on for longer than their shoes."
+        };
+        string story = stories[Random.Range(0, stories.Length)];
+        Notify(DisplayName + " : the explorers found no ruins this time.");
+        Chronicle("expedition", "Into the unknown", story + MovedSentence(Sway(Encounter.Expedition)));
+    }
 
     public void FoundRuins(Ruins.Site site, Ruins.Reading reading, Civilisation rival, Ruins.Reading theirs)
     {

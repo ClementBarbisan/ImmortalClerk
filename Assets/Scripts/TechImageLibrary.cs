@@ -25,12 +25,11 @@ public static class TechImageLibrary
         return _words.TryGetValue(wordName, out Sprite sprite) && sprite != null ? sprite : BuiltInWord(wordName);
     }
 
-    /// <summary>The shared picture of a word, or its Resources image.</summary>
-    public static Sprite GetWordSprite(string wordName)
-    {
-        Sprite picture = GetWordPicture(wordName);
-        return picture != null ? picture : Resources.Load<Sprite>(wordName);
-    }
+    /// <summary>
+    /// The shared picture of a word, or null: only the first words' come with the game, the others are painted when
+    /// they are learned.
+    /// </summary>
+    public static Sprite GetWordSprite(string wordName) => GetWordPicture(wordName);
 
     /// <summary>
     /// Doesn't raise <see cref="Changed"/>: the word cards on screen look for it themselves (PictureSlot).
@@ -52,12 +51,11 @@ public static class TechImageLibrary
         return _start.TryGetValue(techName, out Sprite sprite) && sprite != null ? sprite : BuiltInTech(techName);
     }
 
-    /// <summary>The starting image for a tech, or its Resources image if there is none.</summary>
-    public static Sprite GetStartSprite(string techName)
-    {
-        Sprite picture = GetStartPicture(techName);
-        return picture != null ? picture : Resources.Load<Sprite>(techName);
-    }
+    /// <summary>
+    /// The starting image for a tech, or null: only the first techs' come with the game, the others are painted when
+    /// they are discovered.
+    /// </summary>
+    public static Sprite GetStartSprite(string techName) => GetStartPicture(techName);
 
     /// <summary>The latest image any civilisation made for a tech, else its starting image.</summary>
     public static Sprite GetLatestSprite(string techName)

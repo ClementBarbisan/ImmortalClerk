@@ -290,7 +290,7 @@ public class Player : MonoBehaviour
         }
     }
 
-    private float Speed
+    public float Speed
     {
         get
         {
@@ -402,8 +402,8 @@ public class Player : MonoBehaviour
         if (data.unheardSince <= 0)
         {
             data.unheardSince = turn;
-            Notifications.Instance.AddText("No people listens to you any more. If none trusts you again within " +
-                                           unheardYears + " years, your words will be forgotten.");
+            Notifications.Instance.AddText("No people listens to you any more. Win one back within " + unheardYears +
+                                           " years, or your words will be forgotten. Speak to them!");
         }
         else if (turn - data.unheardSince >= unheardYears)
         {
@@ -497,7 +497,8 @@ public class Player : MonoBehaviour
                                            " years, it will be the Great Peace.");
         }
         int years = turn - data.peaceSince;
-        if (years >= peaceYears)
+        // A peace nobody owes to the player isn't won.
+        if (years >= peaceYears && !Array.TrueForAll(living, x => x.RefusesToListen))
         {
             GameSummary.Peace(years);
             EndGame(true);
@@ -611,9 +612,9 @@ public class Player : MonoBehaviour
             GameObject go = Instantiate(_prefabWordKeeper, new Vector2(Screen.width / 2f, Screen.height / 2f), Quaternion.identity, _parent);
             go.transform.localScale = Vector3.one;
             GameObject openButton = go.GetComponent<WordKeeper>().buttonOpen;
-            // In the middle half of the canvas, the whole button visible, and kept on screen if the window changes.
-            KeepOnScreen.PlaceRandomly((RectTransform)openButton.transform, new Vector2(0.25f, 0.25f),
-                new Vector2(0.75f, 0.75f));
+            // On the side of the planet the player is looking at.
+            KeepOnScreen.Leave(openButton);
+            OnPlanet.Pin(openButton.transform, Planet.Instance.PlaceInView());
             _wordKeepers.Add(go);
             if (_open)
                 go.SetActive(false);
