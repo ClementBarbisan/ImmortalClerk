@@ -52,7 +52,8 @@ param(
     [switch]$ShareOllama,
     [switch]$OwnOllama,
     [int]$SharedOllamaPort = 11434,
-    # The story model. Default: llama3.2:3b, or gemma3:4b with -ShareOllama; updates keep the one in use.
+    # The story model. Default: gemma3:4b. Updates keep the one in use, except the old default (llama3.2:3b), which
+    # they replace: name it here to keep it.
     [string]$StoryModel = "",
     # Start the server at Windows startup, even when nobody is logged on (instead of at your logon).
     [switch]$AtStartup,
@@ -83,6 +84,9 @@ $ModelCopies = @(
     [pscustomobject]@{ Name = $ModelFile; Size = 2607364064; Sha256 = "6b33199dfab91d92b9b5b9377200ff1b78d5a8106a8873fdfb82a73322b6a251" },
     [pscustomobject]@{ Name = $FullModelFile; Size = 5214561328; Sha256 = "3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549" }
 )
+# The story model the game is made for, and the one installed before it.
+$DefaultStoryModel = "gemma3:4b"
+$OldStoryModel = "llama3.2:3b"
 # What the installer knows of the story models: their download, and how Ollama describes them (to know what a model
 # only called "latest" is).
 $StoryModels = @{
@@ -392,9 +396,13 @@ if ($Shared -and $wasShared -and $config.ollama.port -and -not $PSBoundParameter
     $SharedOllamaPort = [int]$config.ollama.port
 }
 if (-not $StoryModel) {
-    if ($Shared -eq $wasShared -and $config -and $config.ollama.model) { $StoryModel = $config.ollama.model }
-    elseif ($Shared) { $StoryModel = "gemma3:4b" }
-    else { $StoryModel = "llama3.2:3b" }
+    $StoryModel = $DefaultStoryModel
+    if ($Shared -eq $wasShared -and $config -and $config.ollama.model) {
+        if (-not $Shared -and $config.ollama.model -eq $OldStoryModel) {
+            Write-Note "The stories change from $OldStoryModel to $DefaultStoryModel (-StoryModel $OldStoryModel to keep the old one)."
+        }
+        else { $StoryModel = $config.ollama.model }
+    }
 }
 if ($StoryModel -notmatch ":") { $StoryModel += ":latest" }
 $storySize = if ($StoryModels[$StoryModel]) { $StoryModels[$StoryModel].GB } else { "its size depends on the model" }
@@ -415,7 +423,8 @@ Write-Step "Models"
 $forgeHome = if ($ForgeFolder) { [IO.Path]::GetFullPath($ForgeFolder) } else { Join-Path $InstallDir "forge" }
 $ollamaHome = if ($OllamaFolder) { [IO.Path]::GetFullPath($OllamaFolder) } else { Join-Path $InstallDir "ollama" }
 $forgeModels = "webui\models\Stable-diffusion"
-$wantImage = -not (Test-Path (Join-Path $forgeHome "$forgeModels\$ModelFile"))
+# A file of another size is incomplete, or another model under that name: it is replaced.
+$wantImage = (Get-FileSize (Join-Path $forgeHome "$forgeModels\$ModelFile")) -ne $ModelCopies[0].Size
 $wantStory = -not $Shared -and -not (Get-StoryModel (Join-Path $ollamaHome "models"))
 if (-not $wantImage) { Write-Note "Image model: already installed." }
 if ($Shared) {
@@ -495,7 +504,7 @@ if (Test-Path $userBat) {
 }
 $models = Join-Path $Forge "webui\models\Stable-diffusion"
 New-Item -ItemType Directory -Force -Path $models | Out-Null
-if (-not (Test-Path (Join-Path $models $ModelFile))) {
+if ((Get-FileSize (Join-Path $models $ModelFile)) -ne $ModelCopies[0].Size) {
     if ($found -and $found.Image -and (Split-Path -Leaf $found.Image) -eq $ModelFile) {
         Write-Note "Copying the image model (3 GB)"
         Copy-Whole $found.Image (Join-Path $models $ModelFile)
@@ -507,6 +516,10 @@ if (-not (Test-Path (Join-Path $models $ModelFile))) {
             Write-Note "Image model (5 GB; SD-Turbo, Stability AI non-commercial licence)"
             $full = $downloaded = Join-Path $Downloads $FullModelFile
             Get-File $ModelUrl $full
+            if (-not (Test-Sha256 $full $ModelCopies[1].Sha256)) {
+                Remove-Item -Force $full
+                throw "The downloaded image model is damaged or isn't the expected one: run the installer again."
+            }
         }
         Write-Note "Making its half-size copy (up to a few minutes)"
         $halve = Join-Path $Here "halve_model.py"

@@ -2,7 +2,7 @@ ImmortalClerk generation server - installer
 ===========================================
 
 The generation server makes the game's pictures (with Forge, SD-Turbo) and stories (with Ollama,
-Llama 3.2 3B) for every player, over the internet. It runs on one Windows computer with an NVIDIA GPU
+Gemma 3 4B) for every player, over the internet. It runs on one Windows computer with an NVIDIA GPU
 (6 GB of video memory or more) and about 25 GB of free disk space.
 
 Install
@@ -10,7 +10,7 @@ Install
 1. Unzip this folder anywhere on the server computer.
 2. Double-click Install.bat and accept the administrator prompt.
    It looks for the models on this computer first, and copies them if they are there. It downloads
-   Forge, Ollama and what is missing (about 8 GB in all; resumes if interrupted), makes the keys
+   Forge, Ollama and what is missing (about 12 GB in all; resumes if interrupted), makes the keys
    and the HTTPS certificate, opens the port in Windows Firewall and starts the server.
    Options (add them after Install.bat in a command prompt):
      -Players 4                    make 4 access keys (one per player or group); default 1
@@ -22,10 +22,10 @@ Install
      -StoriesOn GPU (or CPU)       where the story model runs; default: the GPU from 8 GB of video
                                    memory, else the processor (pictures always use the GPU)
      -ShareOllama                  take the stories from the Ollama already running on this computer
-                                   (port 11434), with gemma3:4b: several projects then share one
-                                   loaded model. It is downloaded only if that Ollama doesn't have it.
+                                   (port 11434): several projects then share one loaded
+                                   model. It is downloaded only if that Ollama doesn't have it.
      -OwnOllama                    go back to the server's own Ollama
-     -StoryModel gemma3:4b         another story model from Ollama's library
+     -StoryModel llama3.2:3b       another story model from Ollama's library; default gemma3:4b
      -SearchMinutes 3              how long to look for the models on the drives; 0: usual folders only
      -Source <folder>              copy forge and ollama from a folder instead of downloading
 3. Open C:\ImmortalClerkServer\connection.txt: it has each player's key and the exact line to start
@@ -59,7 +59,8 @@ Manage
                     (or restart the computer).
 - Logs:             Server\logs\server.log
 - Update:           run the new installer's Install.bat (keys, certificate and settings are kept).
+                    Stories made with the old Llama 3.2 3B move to Gemma 3 4B.
 - Uninstall:        Uninstall.bat (add -DeleteFiles to delete everything).
 
 Licences: SD-Turbo is under the Stability AI Non-Commercial Research Community licence;
-Llama 3.2 under the Llama 3.2 Community licence; Gemma 3 under the Gemma terms of use; Forge (AGPL-3.0) and Ollama (MIT) under theirs.
+Gemma 3 under the Gemma terms of use; Forge (AGPL-3.0) and Ollama (MIT) under theirs.

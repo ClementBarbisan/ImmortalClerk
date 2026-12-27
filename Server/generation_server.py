@@ -110,7 +110,7 @@ DEFAULT_CONFIG = {
         "port": 11435,
         # False: use the Ollama already running on that port (a system-wide one, on 11434) and never start one there.
         "start": True,
-        "model": "llama3.2:3b",
+        "model": "gemma3:4b",
         "run_on_cpu": False,
         "keep_alive": "30m",
         # The most text the model can hold, question and answer, in tokens. The game's need under 1000; each 1000 more
