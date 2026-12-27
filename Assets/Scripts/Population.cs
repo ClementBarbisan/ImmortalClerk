@@ -5,7 +5,7 @@ using UnityEngine;
 /// <summary>
 /// How many people a civilisation is. Its prosperity (0 to 100) decides if they are more or fewer each year: a healthy
 /// land, a warm social life, allies and what feeds or heals them raise it; wars lower it. Their lands and discoveries
-/// give room to a certain number. Disasters and forced journeys take lives, and a land that changes hands takes its
+/// give room to a certain number. Wars, disasters and forced journeys take lives, and a land that changes hands takes its
 /// people with it.
 /// </summary>
 public partial class Civilisation
@@ -22,6 +22,13 @@ public partial class Civilisation
     [SerializeField, Range(0f, 0.2f)] private float _mostDeaths = 0.025f;
     [Tooltip("Share of the people lost when they leave a tired land, and a dead one.")]
     [SerializeField] private Vector2 _lostOnTheWay = new Vector2(0.03f, 0.12f);
+
+    [Tooltip("Share of the people that dies each year of a war, against an enemy as many as they are and neither warlike nor peaceful.")]
+    [SerializeField, Range(0f, 0.1f)] private float _warDeaths = 0.009f;
+    [Tooltip("The most that all their wars together can take in a year.")]
+    [SerializeField, Range(0f, 0.2f)] private float _mostWarDeaths = 0.03f;
+    [Tooltip("Share of the people lost in a battle for a land, by those who win it and by those who lose it.")]
+    [SerializeField] private Vector2 _battleDeaths = new Vector2(0.01f, 0.025f);
 
     /// <summary>They are never fewer than this while the civilisation lives.</summary>
     private const long FewestPeople = 50;
@@ -112,6 +119,7 @@ public partial class Civilisation
         if (full > 1f)
             _growth -= _mostDeaths * Mathf.Min(1f, full - 1f);
         _growth += LawGrowth(full);
+        _growth -= WarYear(before);
         double change = before * (double)_growth;
         // Small peoples change by one now and then.
         data.people = System.Math.Max(FewestPeople, before + (long)System.Math.Floor(change + Random.value));
@@ -121,6 +129,41 @@ public partial class Civilisation
                                                                   CountPeople(mark) + ".");
         data.mostPeople = System.Math.Max(data.mostPeople, data.people);
         _journal?.ShowLatest();
+    }
+
+    /// <summary>
+    /// The share of the people their wars take this year: more against a large or warlike enemy, less for a people that
+    /// is hard to beat (Nature.weakness). Each war keeps count of its dead (Diplomacy).
+    /// </summary>
+    private float WarYear(long people)
+    {
+        List<KeyValuePair<Civilisation, float>> wars = new List<KeyValuePair<Civilisation, float>>();
+        float total = 0f;
+        foreach (Civilisation enemy in AllCivilisations())
+        {
+            if (enemy == this || enemy.done || !Diplomacy.AtWar(this, enemy))
+                continue;
+            float number = Mathf.Clamp(Mathf.Sqrt((float)((double)enemy.People / System.Math.Max(1, people))), 0.5f, 2f);
+            float share = _warDeaths * number * Mathf.Lerp(0.5f, 1.5f, enemy.Warlike / 100f) * Nature.weakness;
+            wars.Add(new KeyValuePair<Civilisation, float>(enemy, share));
+            total += share;
+        }
+        // A people almost gone hides more than it fights.
+        if (total <= 0f || people <= FewestPeople)
+            return 0f;
+        float kept = Mathf.Min(1f, _mostWarDeaths / total);
+        foreach (KeyValuePair<Civilisation, float> war in wars)
+            Diplomacy.Instance?.CountDead(this, war.Key, people * (double)(war.Value * kept));
+        return total * kept;
+    }
+
+    /// <summary>Called by Territory: they fought another people for a land, and won or lost.</summary>
+    public void Battle(Civilisation enemy, bool won)
+    {
+        if (done)
+            return;
+        long lost = LosePeople(won ? _battleDeaths.x : _battleDeaths.y);
+        Diplomacy.Instance?.CountDead(this, enemy, lost);
     }
 
     /// <summary>A share of the people dies. Returns how many.</summary>

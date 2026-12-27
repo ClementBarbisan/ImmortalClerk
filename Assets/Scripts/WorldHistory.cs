@@ -155,6 +155,9 @@ public static class WorldHistory
 
     // ---------------------------------------------------------------- The page
 
+    /// <summary>The page is drawn on this layer. The theme leaves it alone: it has its own colours, ink on parchment.</summary>
+    public const int PageLayer = 31;
+
     /// <summary>The page as a picture, drawn the first time it is asked for.</summary>
     public static Texture2D Page()
     {
@@ -166,7 +169,7 @@ public static class WorldHistory
                      (Moments.Count > 0 ? 80 + Moments.Count * MomentHeight : 0) + 130;
 
         // Its own camera and layer, far from everything: only this picture sees them.
-        const int layer = 31;
+        const int layer = PageLayer;
         GameObject cameraObject = new GameObject("World history camera");
         cameraObject.transform.position = new Vector3(0f, 50000f, 0f);
         Camera camera = cameraObject.AddComponent<Camera>();

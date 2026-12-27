@@ -183,12 +183,13 @@ public class RelationsWindow : MonoBehaviour
                 if (Diplomacy.AtWar(_civ, other))
                 {
                     string refusal = diplomacy.WhyNoPeace(_civ, other);
-                    int years = diplomacy.WarYears(_civ, other);
+                    int years = diplomacy.WarYears(_civ, other), dead = diplomacy.WarDead(_civ, other);
                     wars.Add(new Row
                     {
                         title = "At war with " + other.DisplayName,
                         envoyTo = other,
-                        text = "For " + years + (years == 1 ? " year. " : " years. ") + (refusal ?? "They would accept peace."),
+                        text = "For " + years + (years == 1 ? " year. " : " years. ") +
+                               (dead > 0 ? "It took about " + Civilisation.CountPeople(dead) + " of their people. " : "") + (refusal ?? "They would accept peace."),
                         action = "Ask for peace",
                         allowed = refusal == null,
                         act = () => { diplomacy.AskPeace(_civ, other); }

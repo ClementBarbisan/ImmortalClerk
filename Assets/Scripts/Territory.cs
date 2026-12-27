@@ -584,6 +584,11 @@ public partial class Territory : MonoBehaviour
             chance *= civ.Nature.preaching;
         if (Random.value > chance)
         {
+            if (holder != null && !holder.done && conquest)
+            {
+                civ.Battle(holder, false);
+                holder.Battle(civ, true);
+            }
             if (holder != null && conquest)
                 Debug.Log("[Lands] " + holder.DisplayName + " holds off " + civ.DisplayName + "'s armies.");
             return false;
@@ -593,6 +598,11 @@ public partial class Territory : MonoBehaviour
         if (conquest && holder != null && !holder.done && !Diplomacy.AtWar(civ, holder) && Diplomacy.Instance != null)
             Diplomacy.Instance.DeclareWar(civ, holder,
                 "Their armies crossed into the lands of the " + holder.DisplayName + " people.");
+        if (conquest && holder != null && !holder.done)
+        {
+            civ.Battle(holder, true);
+            holder.Battle(civ, false);
+        }
         bool lastCity = holder != null && !holder.done && IsCapital(target);
         _flash[target] = flashSeconds;
         _flashing = true;

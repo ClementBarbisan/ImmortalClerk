@@ -70,6 +70,8 @@ public partial class Diplomacy : MonoBehaviour
     public float movingTone = 24f;
     [Tooltip("How much of the words' values moves the people that hears them.")]
     [Range(0f, 1f)] public float messageImpact = 0.25f;
+    [Tooltip("Words two peoples teach each other when they become allies, if they know some the other doesn't.")]
+    [Min(0)] public int allianceWords = 2;
     private static readonly Color AllianceColour = new Color(0.30f, 0.62f, 0.38f, 0.9f);
     private static readonly Color WarColour = new Color(0.62f, 0.13f, 0.15f, 0.95f);
 
@@ -78,6 +80,8 @@ public partial class Diplomacy : MonoBehaviour
     private readonly Dictionary<Civilisation, float> _hurry = new Dictionary<Civilisation, float>();
     private int _lastYear = -1;
     private readonly Dictionary<string, int> _warStarted = new Dictionary<string, int>();
+    /// <summary>How many a people lost in its war with another, by DeadKey.</summary>
+    private readonly Dictionary<string, int> _warDead = new Dictionary<string, int>();
     // The year each truce ends, and the year from which former allies may be friends again.
     private readonly Dictionary<string, int> _truces = new Dictionary<string, int>();
     private readonly Dictionary<string, int> _estranged = new Dictionary<string, int>();
@@ -93,6 +97,7 @@ public partial class Diplomacy : MonoBehaviour
         if (saved == null)
             return;
         Read(saved.wars, saved.warYears, _warStarted);
+        Read(saved.warDead, saved.warDeadCounts, _warDead);
         Read(saved.truces, saved.truceYears, _truces);
         Read(saved.estranged, saved.estrangedYears, _estranged);
         Read(saved.meetings, saved.meetingYears, _lastMeeting);
@@ -126,6 +131,7 @@ public partial class Diplomacy : MonoBehaviour
     public void Save(GameSave.State state)
     {
         Write(_warStarted, state.wars, state.warYears);
+        Write(_warDead, state.warDead, state.warDeadCounts);
         Write(_truces, state.truces, state.truceYears);
         Write(_estranged, state.estranged, state.estrangedYears);
         SaveNomads(state);
@@ -153,6 +159,29 @@ public partial class Diplomacy : MonoBehaviour
     public int WarYears(Civilisation a, Civilisation b)
     {
         return _warStarted.TryGetValue(Key(a, b), out int started) ? Mathf.Max(0, Year - started) : 0;
+    }
+
+    /// <summary>How many civ lost in its war with enemy, since it began.</summary>
+    public int WarDead(Civilisation civ, Civilisation enemy)
+    {
+        return _warDead.TryGetValue(DeadKey(civ, enemy), out int dead) ? dead : 0;
+    }
+
+    /// <summary>Some of civ's people died fighting enemy. Only wars are counted, not a raid that led to none.</summary>
+    public void CountDead(Civilisation civ, Civilisation enemy, double dead)
+    {
+        if (AtWar(civ, enemy))
+            // Small numbers count now and then, as in the population.
+            _warDead[DeadKey(civ, enemy)] = (int)System.Math.Min(int.MaxValue, WarDead(civ, enemy) + System.Math.Floor(dead + Random.value));
+    }
+
+    private static string DeadKey(Civilisation civ, Civilisation enemy) => civ.name + ">" + enemy.name;
+
+    /// <summary>What the war cost civ, in a sentence, or nothing.</summary>
+    private string CostOfWar(Civilisation civ, Civilisation enemy)
+    {
+        int dead = WarDead(civ, enemy);
+        return dead > 0 ? " The war took about " + Civilisation.CountPeople(dead) + " of their people." : "";
     }
 
     private bool Estranged(Civilisation a, Civilisation b)
@@ -240,6 +269,8 @@ public partial class Diplomacy : MonoBehaviour
             return;
         SetRelation(a, b, false);
         _warStarted[Key(a, b)] = Year;
+        _warDead.Remove(DeadKey(a, b));
+        _warDead.Remove(DeadKey(b, a));
         Notifications.Instance.AddText(a.DisplayName + " declares war on " + b.DisplayName + "!");
         Sfx.Play(Sfx.Kind.War);
         a.Chronicle("war", "War with " + b.DisplayName,
@@ -263,6 +294,12 @@ public partial class Diplomacy : MonoBehaviour
             (whyB ?? "An expedition of the " + a.DisplayName + " people came in friendship, and they became allies.") +
             Civilisation.MovedSentence(b.Sway(Civilisation.Encounter.Alliance)));
         Debug.Log("[Diplomacy] " + a.DisplayName + " and " + b.DisplayName + " become allies.");
+        // Friends talk: each learns words of the other. BorrowWord tells of them.
+        for (int i = 0; i < allianceWords; i++)
+        {
+            a.BorrowWord(b, "The " + b.DisplayName + " people taught it to them when they became allies.");
+            b.BorrowWord(a, "The " + a.DisplayName + " people taught it to them when they became allies.");
+        }
     }
 
     private void MakePeace(Civilisation a, Civilisation b, string textA, string textB)
@@ -270,6 +307,10 @@ public partial class Diplomacy : MonoBehaviour
         a.data.enemies?.Remove(b.name);
         b.data.enemies?.Remove(a.name);
         _warStarted.Remove(Key(a, b));
+        textA += CostOfWar(a, b);
+        textB += CostOfWar(b, a);
+        _warDead.Remove(DeadKey(a, b));
+        _warDead.Remove(DeadKey(b, a));
         Notifications.Instance.AddText(a.DisplayName + " and " + b.DisplayName + " make peace.");
         a.Chronicle("peace", "Peace with " + b.DisplayName,
             textA + Civilisation.MovedSentence(a.Sway(Civilisation.Encounter.Peace)));

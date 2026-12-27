@@ -43,6 +43,9 @@ public static class GameSave
         /// <summary>When each war began, by Diplomacy's key.</summary>
         public List<string> wars = new List<string>();
         public List<int> warYears = new List<int>();
+        /// <summary>How many each people lost in each war, by Diplomacy's key for the dead.</summary>
+        public List<string> warDead = new List<string>();
+        public List<int> warDeadCounts = new List<int>();
         /// <summary>The year each truce ends, and the year from which former allies may be friends again.</summary>
         public List<string> truces = new List<string>();
         public List<int> truceYears = new List<int>();

@@ -57,7 +57,7 @@ public static class RulesWindow
         { "The people",
             "The number under each city is how many people live there: green when they are more each year, red when they are fewer. They " +
             "prosper on a healthy land, with a strong social life, allies, and what feeds and heals them: herding, irrigation, cooking, medicine, trade, biology. " +
-            "War, famine, plague and long journeys cost lives. More lands and more discoveries make room for more people, and a land that changes hands takes " +
+            "War, famine, plague and long journeys cost lives: a war takes some every year, more against a large or warlike enemy, and each battle for a land takes more. More lands and more discoveries make room for more people, and a land that changes hands takes " +
             "its people with it." },
         // Laws.cs, CivilisationLaws.cs: _crowded, _votesFrom, _lawOutlives, _yearsPerTrouble.
         { "Laws",
@@ -81,8 +81,8 @@ public static class RulesWindow
         { "War and peace",
             "Once they know herding, civilisations send caravans to those they can walk to, and with ships or flight, expeditions anywhere, " +
             "which end in alliances or in wars. " +
-            "Allies teach each other words, and never take each other's lands. " +
-            "A civilisation's Relations show its allies and enemies. If it trusts you at 50 or more, you can have it ask for peace, " +
+            "New allies teach each other words at once, then another now and then, and never take each other's lands. " +
+            "A civilisation's Relations show its allies and enemies, and what each war has cost it. If it trusts you at 50 or more, you can have it ask for peace, " +
             "which brings a truce of 25 years, or leave an alliance. Either costs a little trust. An enemy with 60 or more in " +
             "conquest refuses peace, unless it trusts you at 50 too." },
         { "Envoys",

@@ -87,6 +87,9 @@ public class ArtNouveauTheme : MonoBehaviour
         _toDress.Clear();
         foreach (Canvas canvas in canvases)
         {
+            // It would write in ivory on its parchment.
+            if (canvas.gameObject.layer == WorldHistory.PageLayer)
+                continue;
             // The enabled graphics of this canvas; those of the canvases inside it are in their own lists.
             IList<Graphic> graphics = GraphicRegistry.GetGraphicsForCanvas(canvas);
             bool any = false;
