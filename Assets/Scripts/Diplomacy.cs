@@ -27,7 +27,7 @@ public partial class Diplomacy : MonoBehaviour
     [Tooltip("Technologies that let a civilisation send expeditions: ships, or flight.")]
     public string[] expeditionTechs = { "navigation", "aeronautic" };
     [Tooltip("Years between two expeditions of a civilisation, min and max.")]
-    public Vector2Int yearsBetweenExpeditions = new Vector2Int(25, 50);
+    public Vector2Int yearsBetweenExpeditions = new Vector2Int(40, 75);
     [Tooltip("How much longer between two caravans, for peoples that only travel on foot (they know herding or roads).")]
     [Min(1f)] public float caravanYears = 1.6f;
     [Tooltip("How many times more often a people of high conquest sends expeditions, at a conquest just high, and at 100.")]
@@ -427,7 +427,8 @@ public partial class Diplomacy : MonoBehaviour
             pool = ruins;
         if (pool.Count == 0)
             return;
-        Visit(from, pool[Random.Range(0, pool.Count)], ships);
+        // The map shows it leave: no message.
+        Visit(from, pool[Random.Range(0, pool.Count)]);
     }
 
     /// <summary>Why the player can't have a people send an expedition now, or null if it can.</summary>
@@ -463,7 +464,10 @@ public partial class Diplomacy : MonoBehaviour
         if (from.done || WhyNoExpedition(from) != null || !CanReach(from, to))
             return false;
         from.data.nextExpeditionYear = Year + yearsBetweenSent;
-        Visit(from, to, CanSendExpeditions(from));
+        bool ships = CanSendExpeditions(from);
+        Notifications.Instance.AddText(from.DisplayName + " sends " + (ships || !Knows(from, "herding") ? "an expedition" : "a caravan") +
+                                       " to " + to.DisplayName + ".");
+        Visit(from, to);
         return true;
     }
 
@@ -477,10 +481,8 @@ public partial class Diplomacy : MonoBehaviour
         return true;
     }
 
-    private void Visit(Civilisation from, Civilisation to, bool ships)
+    private void Visit(Civilisation from, Civilisation to)
     {
-        Notifications.Instance.AddText(from.DisplayName + " sends " + (ships || !Knows(from, "herding") ? "an expedition" : "a caravan") +
-                                       " to " + to.DisplayName + ".");
         Depart(new Expedition { from = from, to = to, purpose = "to " + to.DisplayName, returns = true,
             arrive = () => Arrive(from, to) }, _territory.WayTo(from, _territory.CityAt(to)));
     }

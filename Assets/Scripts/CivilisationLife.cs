@@ -12,7 +12,7 @@ public partial class Civilisation
 {
     [Header("Wishes")]
     [Tooltip("Years between a wish being answered (or forgotten) and the next one, min and max.")]
-    [SerializeField] private Vector2Int _yearsBetweenWishes = new Vector2Int(60, 110);
+    [SerializeField] private Vector2Int _yearsBetweenWishes = new Vector2Int(90, 150);
     [Tooltip("Years a wish waits for an answer before they give up on it, and lose some trust in you.")]
     [SerializeField] private int _wishPatience = 45;
     [Tooltip("Trust gained by answering a wish (it also earns a word at their next discovery).")]
@@ -50,7 +50,7 @@ public partial class Civilisation
     [Header("Disasters")]
     [Tooltip("Years before the first disaster or wonder, and between two, min and max.")]
     [SerializeField] private Vector2Int _firstDisaster = new Vector2Int(50, 100);
-    [SerializeField] private Vector2Int _yearsBetweenDisasters = new Vector2Int(70, 130);
+    [SerializeField] private Vector2Int _yearsBetweenDisasters = new Vector2Int(100, 170);
     [Tooltip("The state of the land changes those years: this many times them on a dead land, and on a healthy one.")]
     [SerializeField] private Vector2 _disasterYearsByLand = new Vector2(0.6f, 1.15f);
     [Tooltip("How much harder a disaster strikes on a dead land (0.5: half as much again).")]
@@ -58,7 +58,7 @@ public partial class Civilisation
 
     [Header("Words shared")]
     [Tooltip("Years between two words learned from each ally.")]
-    [SerializeField] private int _yearsPerAllyWord = 25;
+    [SerializeField] private int _yearsPerAllyWord = 50;
     [Tooltip("Chance that conquering a land takes one of its people's words.")]
     [SerializeField, Range(0f, 1f)] private float _conquestWordChance = 0.35f;
 
@@ -566,6 +566,8 @@ public partial class Civilisation
             text += DisasterDeaths(disaster.id, harder);
             if (disaster.id == "plague")
                 data.lastPlagueYear = Mathf.Max(1, year);
+            else
+                data.lastRuinYear = Mathf.Max(1, year);
             if (disaster.losesLand && Territory.Instance != null && Territory.Instance.LoseLand(this))
                 text += " (a land lost)";
             if (disaster.delayYears > 0)
@@ -677,7 +679,7 @@ public partial class Civilisation
 
     /// <summary>
     /// Learns one word another civilisation knows and this one doesn't, from a category this one has
-    /// discovered (so it shows in its lists). Returns the word, or null if there was none to learn.
+    /// discovered (so it shows in its lists). The journal tells it, not the log. Returns the word, or null if there was none to learn.
     /// </summary>
     public string BorrowWord(Civilisation from, string how)
     {
@@ -701,7 +703,6 @@ public partial class Civilisation
         pick.Value.useable = true;
         RefreshWordLists();
         PaintLearnedWord(pick.Value.name, pick.Key.name, new List<string>());
-        Notify(DisplayName + " : new word " + pick.Value.name + " (from " + from.DisplayName + ")");
         _journal?.Add("word", "Learned the word \"" + pick.Value.name + "\"",
             how + " It belongs to " + pick.Key.name + ".", null, pick.Value.name);
         return pick.Value.name;

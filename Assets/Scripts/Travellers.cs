@@ -14,9 +14,9 @@ public partial class Diplomacy
 {
     [Header("Journeys on the map")]
     [Tooltip("Seconds to cross the whole width of the map at speed 1. Faster years make journeys a little faster too.")]
-    [Min(0.5f)] public float travelSeconds = 26f;
+    [Min(0.5f)] public float travelSeconds = 45f;
     [Tooltip("Shortest journey, in seconds, however near.")]
-    [Min(0.1f)] public float shortestTravel = 9f;
+    [Min(0.1f)] public float shortestTravel = 16f;
     [Tooltip("Size of a traveller on the map.")]
     public float travellerSize = 42f;
     [Tooltip("Travellers go home once they have arrived.")]

@@ -13,7 +13,7 @@ generated while you play, by AI models running on a server you host yourself.
   pulls the civilisation towards religion, social life, science or conquest.
 - **Watch it change.** Combined words lead to discoveries, which bring new words. Trust decides how much a
   civilisation listens to you.
-- **Turn words into laws.** War, hunger, plague, crowded lands or a strong leaning can call for a law, and the right word
+- **Turn words into laws.** War, hunger, plague, crowded lands, an ally or its sliders can call for a law, and the right word
   makes one. Civilisations with a strong social life vote on it first.
 - **Live with the consequences.** Populations grow and shrink. Civilisations wear out their land, move, ally, go to war,
   and dig up the ruins of those that came before them.

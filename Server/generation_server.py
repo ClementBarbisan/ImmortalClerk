@@ -110,6 +110,9 @@ DEFAULT_CONFIG = {
         "port": 11435,
         # False: use the Ollama already running on that port (a system-wide one, on 11434) and never start one there.
         "start": True,
+        # With "start" false: the Ollama app to open when nothing answers on that port and a story is asked for. It is the
+        # same shared Ollama, as if opened from the Start menu. "": never open it.
+        "app": "%LOCALAPPDATA%/Programs/Ollama/ollama app.exe",
         "model": "gemma3:4b",
         "run_on_cpu": False,
         "keep_alive": "30m",
@@ -505,10 +508,14 @@ class Forge(Backend):
 class Ollama(Backend):
     def __init__(self, config):
         self.config = config["ollama"]
-        self.may_start = config["start_backends"] and self.config["start"]
+        self.app = "" if self.config["start"] else os.path.normpath(os.path.expandvars(self.config["app"] or ""))
+        if not os.path.isfile(self.app):
+            self.app = ""
+        self.may_start = config["start_backends"] and bool(self.config["start"] or self.app)
         self.revived = 0
-        # Somebody else's Ollama isn't about to start: don't hold the queue for it.
-        self.startup_seconds = config["backend_startup_seconds"] if self.config["start"] else 20
+        # A shared Ollama opens within seconds, or isn't about to start: don't hold the queue for it.
+        self.startup_seconds = (config["backend_startup_seconds"] if self.config["start"]
+                                else 60 if self.may_start else 20)
         self.port = int(self.config["port"])
         self.url = "http://127.0.0.1:%d" % self.port
         self.process = None
@@ -518,7 +525,9 @@ class Ollama(Backend):
             log("Ollama is already running at " + self.url)
             return
         if not self.config["start"]:
-            log("Ollama isn't running at " + self.url + ": no stories until it is started.")
+            # Not at once: at logon, it may be about to open by itself.
+            log("Ollama isn't running at " + self.url + ": " + ("it will be opened for the first story."
+                if self.may_start else "no stories until it is started."))
             return
         exe = os.path.join(self.config["folder"], "ollama.exe")
         if not os.path.exists(exe):
@@ -530,6 +539,25 @@ class Ollama(Backend):
         self.process = subprocess.Popen([exe, "serve"], cwd=self.config["folder"], env=env,
                                         **(backend_window() or backend_output("ollama")))
         log("Starting Ollama from " + self.config["folder"])
+
+    def revive(self):
+        if self.config["start"]:
+            super().revive()
+            return
+        if not self.may_start or port_open(self.port) or time.time() - self.revived < 60:
+            return
+        self.revived = time.time()
+        log("Ollama is closed: opening " + self.app)
+        # On its own, so that it stays open when this server stops, and without taking the game's focus if it can.
+        look = subprocess.STARTUPINFO()
+        look.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        look.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+        try:
+            subprocess.Popen([self.app], cwd=os.path.dirname(self.app), startupinfo=look, close_fds=True,
+                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            log("Ollama couldn't be opened: %s" % e)
 
     def up(self):
         try:

@@ -422,7 +422,7 @@ Camera:
   m_TargetEye: 0
   m_HDR: 1
   m_AllowMSAA: 0
-  m_AllowDynamicResolution: 0
+  m_AllowDynamicResolution: 1
   m_ForceIntoRT: 0
   m_OcclusionCulling: 0
   m_StereoConvergence: 10
@@ -503,6 +503,13 @@ MonoBehaviour:
     mostPeople: 0
     situations: []
     lastPlagueYear: 0
+    lastRuinYear: 0
+    explained: []
+    misunderstood: 0
+    sentencesTold: 0
+    portraits: []
+    said: []
+    spokeFor: {x: 0, y: 0, z: 0, w: 0}
   turn: 0
   _prefabWordKeeper: {fileID: 6797882220972824072, guid: f963f762af685694f8c01f9f0330e7fe,
     type: 3}
@@ -514,7 +521,7 @@ MonoBehaviour:
   keeperInterval: {x: 10, y: 19}
   wordKeep: 1
   lastTurn: 0
-  secondsPerYear: 2
+  secondsPerYear: 3
   speeds:
   - 1
   - 2
@@ -790,6 +797,16 @@ MonoBehaviour:
   m_MoveRepeatRate: 0.1
   m_XRTrackingOrigin: {fileID: 0}
   m_ActionsAsset: {fileID: 0}
+  m_PointAction: {fileID: 0}
+  m_MoveAction: {fileID: 0}
+  m_SubmitAction: {fileID: 0}
+  m_CancelAction: {fileID: 0}
+  m_LeftClickAction: {fileID: 0}
+  m_MiddleClickAction: {fileID: 0}
+  m_RightClickAction: {fileID: 0}
+  m_ScrollWheelAction: {fileID: 0}
+  m_TrackedDevicePositionAction: {fileID: 0}
+  m_TrackedDeviceOrientationAction: {fileID: 0}
   m_DeselectOnBackgroundClick: 1
   m_PointerBehavior: 0
   m_CursorLockBehavior: 0

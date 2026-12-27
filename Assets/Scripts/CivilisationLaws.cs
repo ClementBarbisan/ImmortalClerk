@@ -14,6 +14,25 @@ public partial class Civilisation
     [SerializeField] private Vector2 _dwindled = new Vector2(0.5f, 0.75f);
     [Tooltip("A leaning from the first value on can be made into law, until it falls under the second.")]
     [SerializeField] private Vector2 _strongLeaning = new Vector2(60f, 50f);
+    [Tooltip("Two leanings from the first value on, together, call for laws of their own, until one falls under the second.")]
+    [SerializeField] private Vector2 _strongTogether = new Vector2(55f, 46f);
+    [Tooltip("A leaning under the first value calls for laws too, until it is over the second.")]
+    [SerializeField] private Vector2 _weakLeaning = new Vector2(22f, 32f);
+    [Tooltip("Some laws are only for a people with a leaning from this value on.")]
+    [SerializeField, Range(0f, 100f)] private float _leaningLawFrom = 50f;
+    [Tooltip("They have hardly any land left under this many lands, until they have the second.")]
+    [SerializeField] private Vector2Int _cornered = new Vector2Int(7, 9);
+    [Tooltip("Their country is wide from this many lands on, until it is under the second.")]
+    [SerializeField] private Vector2Int _vast = new Vector2Int(20, 15);
+    [Tooltip("They have more than enough on a land this livable that is at most this full (0 to 1).")]
+    [SerializeField, Range(0f, 100f)] private float _kindLand = 80f;
+    [SerializeField, Range(0f, 1f)] private float _roomToSpare = 0.4f;
+    [Tooltip("Years they live among the ruins of a disaster that struck them.")]
+    [SerializeField, Min(0)] private int _ruinedYears = 30;
+    [Tooltip("They doubt the player under this trust, until it is over the second.")]
+    [SerializeField] private Vector2 _doubted = new Vector2(30f, 42f);
+    [Tooltip("Relics that make them think of a law about old things.")]
+    [SerializeField, Min(1)] private int _relicsForLaw = 2;
     [Tooltip("Years they fear a plague's return.")]
     [SerializeField, Min(0)] private int _plagueFear = 50;
     [Tooltip("Years between two troubles while a crisis has no law, and the share of the people each costs.")]
@@ -31,6 +50,20 @@ public partial class Civilisation
 
     /// <summary>In the order of the leanings.</summary>
     private static readonly string[] LeaningSituations = { "devout", "close", "learned", "conquering" };
+    private static readonly string[] WeakSituations = { "godless", "scattered", "unlearned", "gentle" };
+
+    /// <summary>Two leanings strong together.</summary>
+    private static readonly Dictionary<string, Vector2Int> TogetherSituations = new Dictionary<string, Vector2Int>
+    {
+        { "zealous", new Vector2Int(0, 3) }, { "stargazers", new Vector2Int(0, 2) }, { "parish", new Vector2Int(0, 1) },
+        { "commons", new Vector2Int(1, 2) }, { "banners", new Vector2Int(1, 3) }, { "engineers", new Vector2Int(2, 3) }
+    };
+
+    /// <summary>True if their leanings let them make this law: some are only for the devout, the learned...</summary>
+    public bool CanMake(Laws.Law law)
+    {
+        return law.leaning == null || _currentValues[(int)law.leaning.Value] >= _leaningLawFrom;
+    }
 
     /// <summary>The laws in force.</summary>
     public List<Laws.Law> LawsInForce
@@ -99,9 +132,8 @@ public partial class Civilisation
     private float LawShelter(string disaster)
     {
         float left = 1f;
-        if (disaster == "plague")
-            foreach (Laws.Law law in LawsInForce)
-                left *= law.plague;
+        foreach (Laws.Law law in LawsInForce)
+            left *= law.shelter * (disaster == "plague" ? law.plague : 1f);
         return left;
     }
 
@@ -130,9 +162,27 @@ public partial class Civilisation
                         return true;
                 return false;
             case "dwindling": return People < data.mostPeople * (double)(already ? _dwindled.y : _dwindled.x);
+            case "cornered": return LandCount() < (already ? _cornered.y : _cornered.x);
+            case "ruined": return data.lastRuinYear > 0 && year - data.lastRuinYear < _ruinedYears;
+            case "doubted": return _trustIndice.value < (already ? _doubted.y : _doubted.x);
+            case "allied":
+                foreach (Civilisation other in AllCivilisations())
+                    if (other != this && !other.done && Diplomacy.AreAllies(this, other))
+                        return true;
+                return false;
+            case "plenty":
+                return Territory.Instance.LivableOf(this) >= _kindLand - (already ? 10f : 0f) &&
+                       Fullness <= _roomToSpare + (already ? 0.15f : 0f);
+            case "vast": return LandCount() >= (already ? _vast.y : _vast.x);
+            case "haunted": return (data.relics?.FindAll(r => !r.lost).Count ?? 0) >= _relicsForLaw;
             default:
+                if (TogetherSituations.TryGetValue(situation, out Vector2Int two))
+                    return Mathf.Min(_currentValues[two.x], _currentValues[two.y]) >= (already ? _strongTogether.y : _strongTogether.x);
                 int leaning = System.Array.IndexOf(LeaningSituations, situation);
-                return leaning >= 0 && _currentValues[leaning] >= (already ? _strongLeaning.y : _strongLeaning.x);
+                if (leaning >= 0)
+                    return _currentValues[leaning] >= (already ? _strongLeaning.y : _strongLeaning.x);
+                int weak = System.Array.IndexOf(WeakSituations, situation);
+                return weak >= 0 && _currentValues[weak] <= (already ? _weakLeaning.y : _weakLeaning.x);
         }
     }
 
@@ -176,7 +226,6 @@ public partial class Civilisation
             if (law != null && !state.active && year - state.since >= _lawOutlives)
             {
                 state.law = "";
-                Notify(DisplayName + " : " + law.title + " is forgotten.");
                 _journal?.Add("law", law.title + " is forgotten",
                     "Nobody remembered why the law had them " + law.text + ", and one day they stopped.");
             }
@@ -211,6 +260,8 @@ public partial class Civilisation
         List<string> words = new List<string>();
         foreach (Laws.Law law in situation.laws)
         {
+            if (!CanMake(law))
+                continue;
             string word = System.Array.Find(law.words, known.Contains);
             if (word != null && !words.Contains("\"" + word + "\""))
                 words.Add("\"" + word + "\"");
@@ -247,7 +298,7 @@ public partial class Civilisation
             }
             if (!state.active)
                 continue;
-            Laws.Law law = System.Array.Find(situation.laws, l => Laws.Fits(l, sentence[1], sentence[2]));
+            Laws.Law law = System.Array.Find(situation.laws, l => CanMake(l) && Laws.Fits(l, sentence[1], sentence[2]));
             if (law == null || law == old)
                 continue;
             if (Vote(law, situation, false, sentence, out string count))
@@ -315,6 +366,12 @@ public partial class Civilisation
             int settled = Territory.Instance != null ? Territory.Instance.Settle(this, law.lands) : 0;
             text += settled > 0 ? " They settled " + settled + (settled == 1 ? " new land." : " new lands.")
                 : " But there is no free land around theirs, and they all came back for dinner.";
+        }
+        if (law.trust > 0f)
+        {
+            data.trustBonus = Mathf.Min(Mathf.Max(data.trustBonus, Territory.Instance.maxTrustBonus), data.trustBonus + law.trust);
+            _trustIndice.value = ComputeNextTrustIndice();
+            text += " They trust you a little more.";
         }
         string moved = Sway(law.lean);
         Notify(DisplayName + " : " + (count.Length > 0 ? "they voted for a new law! " : "a new law! ") + law.title + ": they " +

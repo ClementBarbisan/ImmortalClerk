@@ -571,12 +571,12 @@ public partial class Territory
     [Tooltip("How far a walk goes, as a share of the map's height.")]
     [Range(0f, 1f)] public float ruinsWalk = 0.3f;
     [Tooltip("Years before the same people digs up the next artefact.")]
-    public Vector2Int yearsBetweenArtefacts = new Vector2Int(22, 42);
+    public Vector2Int yearsBetweenArtefacts = new Vector2Int(40, 70);
     [Tooltip("The year from which ruins can be found.")]
     [Min(0)] public int firstRuinsYear = 8;
     [Tooltip("A people tells the story of its ruins again after this many new discoveries, and this many years at least.")]
     [Min(1)] public int retellAfterDiscoveries = 3;
-    [Min(1)] public int retellAfterYears = 50;
+    [Min(1)] public int retellAfterYears = 80;
 
     private List<Ruins.Site> _sites = new List<Ruins.Site>();
     private int _ruinsYear;
@@ -725,8 +725,7 @@ public partial class Territory
                 chance *= 2f;
             if (Random.value < chance)
             {
-                if (Diplomacy.Instance != null)
-                    Notifications.Instance.AddText(civ.DisplayName + " sends explorers into the unknown.");
+                // The map shows them leave; the log tells what they find.
                 Explore(civ, site, () => FindRuins(civ, site, Player.Instance.turn));
             }
         }
@@ -1025,8 +1024,6 @@ public partial class Civilisation
         string why = "\nIn year " + reading.beforeYear + " they told it otherwise" + (changed
             ? ", and said that they were " + Ruins.Kinds[leaningBefore] + ". Nobody likes to be reminded of it."
             : ". They know more now, and are just as sure.");
-        Notify(DisplayName + " : tells the story of the " + site.name + " again" + (changed
-            ? ". Now they say they were " + Ruins.Kinds[reading.leaning] + "." : ", with what they have learned since."));
         _journal?.Add("ruins", "The " + site.name + ", second thoughts", "<i>" + reading.story + "</i>" + why, null, null,
             RelicPictures.Id(site.artefacts[0], site.name, reading.leaning, reading.toldYear));
         JsonParser.JournalEntry entry = data.journal != null && data.journal.Count > 0 ? data.journal[data.journal.Count - 1] : null;

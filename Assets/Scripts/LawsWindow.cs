@@ -81,9 +81,17 @@ public class LawsWindow : MonoBehaviour
             {
                 text.Append("They ").Append(situation.text).Append(". ")
                     .Append(law != null ? "They could change the law:" : situation.crisis ? "They need a law:" : "They could make a law:");
+                bool others = false;
                 foreach (Laws.Law other in situation.laws)
-                    if (other != law)
-                        text.Append("\n- to ").Append(other.text).Append(": ").Append(Words(other, known));
+                {
+                    if (!_civ.CanMake(other))
+                        others = true;
+                    else if (other != law)
+                        text.Append("\n- to ").Append(other.text).Append(other.leaning != null ? " (" + Why(other.leaning.Value) + ")" : "")
+                            .Append(": ").Append(Words(other, known));
+                }
+                if (others)
+                    text.Append("\n<i>With other leanings, they would have other ideas too.</i>");
             }
             else
                 text.Append("What it was made for is over, and it will be forgotten one day.");
@@ -92,6 +100,13 @@ public class LawsWindow : MonoBehaviour
         if (!any)
             Add("No laws", "They have no laws, and nothing calls for one yet.");
         return rows;
+    }
+
+    /// <summary>The leaning that gives them the idea of a law.</summary>
+    private static string Why(Laws.Leaning leaning)
+    {
+        return leaning == Laws.Leaning.Religion ? "as they are devout" : leaning == Laws.Leaning.Social ? "as they are close"
+            : leaning == Laws.Leaning.Science ? "as they are learned" : "as they are conquerors";
     }
 
     private static string Words(Laws.Law law, HashSet<string> known)

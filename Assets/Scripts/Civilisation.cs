@@ -38,8 +38,6 @@ public partial class Civilisation : MonoBehaviour
     [SerializeField]private GameObject _panelAbstract;
     [FormerlySerializedAs("_openButton")] public GameObject OpenButton;
     private Word[] _words;
-    private bool _hitting = false;
-    private int _indexTech = 0;
     [SerializeField] private GameObject _content;
     [SerializeField]private GameObject _prefab;
     private Subjects _subjects;
@@ -82,7 +80,9 @@ public partial class Civilisation : MonoBehaviour
     private static readonly Vector2 MiddleRow = new Vector2(0.42f, 0.765f);
     private static readonly Vector2 BottomRow = new Vector2(0.05f, 0.40f);
     // Bottom and top of the text over the Submit button, from the bottom of the sentence panel.
-    private static readonly Vector2 TechTextRow = new Vector2(68f, 118f);
+    private static readonly Vector2 TechTextRow = new Vector2(66f, 114f);
+    private const float SlotScale = 0.88f;
+    private const float SlotRise = 9f;
     /// <summary>Height of the gauges' centres: their buds stay under the frame, their labels above the lists.</summary>
     private const float GaugeRow = 0.9f;
     private readonly Dictionary<string, ResearchItem> _researchItems = new Dictionary<string, ResearchItem>();
@@ -507,8 +507,10 @@ public partial class Civilisation : MonoBehaviour
                 Canvas.ForceUpdateCanvases();
                 float room = ((RectTransform)_resultPanel.transform).rect.width - 2f * 40f;
                 float width = ((RectTransform)slots).rect.width;
-                if (width > room && room > 0f)
-                    slots.localScale = Vector3.one * (room / width);
+                // A little smaller and higher than in the prefab: the words' names and the technology text go under them.
+                float scale = width > room && room > 0f ? Mathf.Min(SlotScale, room / width) : SlotScale;
+                slots.localScale = Vector3.one * scale;
+                ((RectTransform)slots).anchoredPosition += new Vector2(0f, SlotRise);
             }
             PlaceTechText();
         }
@@ -527,7 +529,7 @@ public partial class Civilisation : MonoBehaviour
     }
 
     /// <summary>
-    /// The technology the sentence leads to: on the width of the sentence panel, between its words and the Submit
+    /// The technology the sentence leads to: on the width of the sentence panel, between its words' names and the Submit
     /// button, clear of both.
     /// </summary>
     private void PlaceTechText()
@@ -693,8 +695,6 @@ public partial class Civilisation : MonoBehaviour
                 _chronicle.Remove(tech);
                 _chronicle.Add(tech);
                 UpdateChroniclePanel();
-                Notifications.Instance.gameObject.SetActive(true);
-                Notifications.Instance.AddText(context.civilisation + " tells the story of " + techName + ".");
             }
             // One clear subject, in the style of the sentence's images, shows better than the story's whole scene. Without one, the sentence that taught the
             // technology is always in the prompt, even if the story strays from it.
@@ -778,8 +778,6 @@ public partial class Civilisation : MonoBehaviour
                 if (tech.time <= 0)
                 {
                     JsonParser.Technos tmpStructPlayer = Player.Instance.data.TechnologyTree[i];
-                    Notifications.Instance.gameObject.SetActive(true);
-                    Notifications.Instance.AddText("New Technology " + DisplayName + " : " + tech.name);
                     Sfx.Play(Sfx.Kind.Discovery);
                     tech.learned = true;
                     tmpStructPlayer.learned = true;
@@ -789,6 +787,8 @@ public partial class Civilisation : MonoBehaviour
                     Achievements.Reach(Achievements.Scholars, DiscoveryCount());
                     // The word the research brings comes now, with the technology.
                     List<string> newWords = LearnDiscoveryWords(tech);
+                    Notify("New Technology " + DisplayName + " : " + tech.name + (newWords.Count == 0 ? ""
+                        : (newWords.Count == 1 ? ". New word: " : ". New words: ") + string.Join(", ", newWords) + "."));
                     RefreshWordLists();
                     int since = _journal != null ? _journal.ResearchYear(tech.name) : -1;
                     string took = since >= 0
@@ -956,15 +956,13 @@ public partial class Civilisation : MonoBehaviour
     }
 
     /// <summary>
-    /// A sentence taught this civilisation a new word: its window takes the style of it, and the player hears of it
-    /// when it shows.
+    /// A sentence taught this civilisation a new word: its window takes the style of it.
     /// </summary>
     private void ChangeStyle(List<string> sentence)
     {
         data.wordStyle = SentenceLook.Add(data.wordStyle, VoiceOf(sentence));
-        if (_look != null && _look.Show(data.wordStyle))
-            Notify(DisplayName + " : the words \"" + string.Join(" ", sentence) + "\" give them a style of " +
-                   _look.StyleName + ".");
+        if (_look != null)
+            _look.Show(data.wordStyle);
     }
 
     /// <summary>The style of a game saved before there were any: from the sentences that led to what they know.</summary>
@@ -1433,11 +1431,8 @@ public partial class Civilisation : MonoBehaviour
         float bonus = Mathf.Clamp(data.trustBonus + delta, 0f, max);
         if (Mathf.Approximately(bonus, data.trustBonus))
             return;
-        bool firstBoost = data.trustBonus <= 0f && bonus > 0f;
         data.trustBonus = bonus;
         _trustIndice.value = ComputeNextTrustIndice();
-        if (firstBoost)
-            Notifications.Instance.AddText(DisplayName + " : their people live in harmony - trust grows.");
     }
 
     /// <summary>Writes an entry in this civilisation's journal (for Diplomacy and Territory).</summary>
@@ -1582,7 +1577,6 @@ public partial class Civilisation : MonoBehaviour
             if (learned.Count >= count)
                 break;
             next.useable = true;
-            Notifications.Instance.AddText(DisplayName + " : new word " + next.name);
             learned.Add(next.name);
         }
         if (learned.Count > 0)

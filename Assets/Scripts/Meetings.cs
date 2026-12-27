@@ -14,7 +14,7 @@ public partial class Diplomacy
     [Tooltip("How near two expeditions must pass to meet, as a share of the map's width (0: they never meet).")]
     [Range(0f, 0.5f)] public float meetDistance = 0.12f;
     [Tooltip("Years before travellers of the same two peoples may stop to talk again.")]
-    [Min(0)] public int yearsBetweenMeetings = 15;
+    [Min(0)] public int yearsBetweenMeetings = 30;
     [Tooltip("Seconds each side shows its three pictures. The speed of the years doesn't change it.")]
     [Min(0.5f)] public float lineSeconds = 2.8f;
     [Tooltip("How many times each side speaks.")]
@@ -264,7 +264,9 @@ public partial class Diplomacy
         {
             bool war = !AtWar(a, b) && !AreAllies(a, b) && TruceLeft(a, b) <= 0 &&
                        a.Warlike >= _territory.highValue && b.Warlike >= _territory.highValue && Random.value < talkChance;
-            Notifications.Instance.AddText(met + (war ? "they come to blows." : "they quarrel."));
+            // A quarrel stays in the journals, and so do smiles.
+            if (war)
+                Notifications.Instance.AddText(met + "they come to blows.");
             ToldBoth(a, b, "A quarrel on the road", "Their travellers met those of the {0} people. They showed each other pictures, " +
                                                     "and neither liked what it saw.", new Vector4(0f, -1f, 0f, 1f));
             if (war)
@@ -284,11 +286,10 @@ public partial class Diplomacy
             }
             string how = "Travellers of the {0} people drew it for theirs, when they met on the road.";
             string first = a.BorrowWord(b, string.Format(how, b.DisplayName)), second = b.BorrowWord(a, string.Format(how, a.DisplayName));
-            // BorrowWord tells of the new words.
+            // BorrowWord writes the new words in the journals.
             if (first != null || second != null)
                 return;
         }
-        Notifications.Instance.AddText(met + "they part with smiles and shrugs.");
         ToldBoth(a, b, "A meeting on the road", "Their travellers met those of the {0} people. They showed each other pictures for a while, and " +
                                                 "parted without being sure what was said.", new Vector4(0f, 1f, 1f, 0f));
     }

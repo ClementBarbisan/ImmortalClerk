@@ -67,11 +67,12 @@ public static class RulesWindow
             "prosper on a healthy land, with a strong social life, allies, and what feeds and heals them: herding, irrigation, cooking, medicine, trade, biology. " +
             "War, famine, plague and long journeys cost lives: a war takes some every year, more against a large or warlike enemy, and each battle for a land takes more. More lands and more discoveries make room for more people, and a land that changes hands takes " +
             "its people with it." },
-        // Laws.cs, CivilisationLaws.cs: _crowded, _votesFrom, _lawOutlives, _yearsPerTrouble.
+        // Laws.cs, CivilisationLaws.cs: _crowded, _strongLeaning, _strongTogether, _weakLeaning, _leaningLawFrom, _votesFrom, _lawOutlives, _yearsPerTrouble.
         { "Laws",
-            "What a civilisation goes through can call for a law: too many people on a little land, hunger, war, a plague, empty houses, or a leaning " +
-            "above 60. Say the right word then, and your sentence becomes a law. On a crowded land, <b>death</b> makes them execute their criminals, or limit the births, " +
-            "depending on the verb; other words send settlers away, or build higher. A law changes their births, their wars, their research or their land for as long as it lasts, " +
+            "What a civilisation goes through can call for a law: too many people on a little land, hunger, war, a plague, a disaster, empty houses, hardly any land left " +
+            "or a very wide country, an ally, old relics, or little trust in you. Its sliders call for laws too: one above 60, two above 55 together, or one under 22. Say the right word then, and your sentence becomes a law. On a crowded land, <b>death</b> makes them execute their criminals, or limit the births, " +
+            "depending on the verb; other words send settlers away, or build higher. The sliders also change the choice: in the same " +
+            "hunger, a learned civilisation (science above 50) can let its fields sleep, and a conquering one can take from its neighbours. A law changes their births, their wars, their research or their land for as long as it lasts, " +
             "and is forgotten about 40 years after its reason is gone. The same words with <b>none</b> repeal it. Crowded or hungry people without a law start to fight. " +
             "From 60 in social life, they <b>vote</b>: they accept a law more easily if they trust you, need it, and if it suits their leanings. See Laws, in their window." },
         // Habitat.cs: Living, Wear, Ease, tired, patience, unlivable, raftDistance.

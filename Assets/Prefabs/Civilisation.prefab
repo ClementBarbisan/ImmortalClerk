@@ -3336,7 +3336,7 @@ MonoBehaviour:
   _yearsPerAge: 60
   _ageShift: 15
   _minYearsPerAge: 20
-  _yearsBetweenWishes: {x: 60, y: 110}
+  _yearsBetweenWishes: {x: 90, y: 150}
   _wishPatience: 45
   _wishTrust: 11
   _heardMemory: 15
@@ -3354,10 +3354,10 @@ MonoBehaviour:
   _silentDrift: 0.005
   _edgeWarning: 12
   _firstDisaster: {x: 50, y: 100}
-  _yearsBetweenDisasters: {x: 70, y: 130}
+  _yearsBetweenDisasters: {x: 100, y: 170}
   _disasterYearsByLand: {x: 0.6, y: 1.15}
   _harderOnDeadLand: 0.5
-  _yearsPerAllyWord: 25
+  _yearsPerAllyWord: 50
   _conquestWordChance: 0.35
   _swayLimits: {x: 15, y: 80}
   _warShift: {x: 0, y: -4, z: 0, w: 6}

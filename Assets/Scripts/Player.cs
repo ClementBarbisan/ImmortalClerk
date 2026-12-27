@@ -208,8 +208,8 @@ public class Player : MonoBehaviour
     void Start()
     {
         Seed = GameSave.Loaded != null ? GameSave.Loaded.seed : ChooseSeed();
-        FindObjectOfType<CivilisationSpawner>().SpawnCivilisations(Seed);
-        _civilisations = FindObjectsOfType<Civilisation>();
+        FindFirstObjectByType<CivilisationSpawner>().SpawnCivilisations(Seed);
+        _civilisations = FindObjectsByType<Civilisation>(FindObjectsInactive.Include, FindObjectsSortMode.None);
         // A refreshed or closed page doesn't quit the game: it is saved there and then.
         SaveFile.CallOnLeave(gameObject.name, nameof(SaveGame));
         BuildSpeedBox();

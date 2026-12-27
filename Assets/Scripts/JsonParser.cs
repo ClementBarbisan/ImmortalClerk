@@ -119,6 +119,8 @@ public class JsonParser : MonoBehaviour
         public List<SituationState> situations;
         /// <summary>The year a plague last struck them unprotected (0: never).</summary>
         public int lastPlagueYear;
+        /// <summary>The year another disaster last struck them unprotected (0: never).</summary>
+        public int lastRuinYear;
         /// <summary>The words they once took for another, and understand since (see CivilisationMind); how many times
         /// that happened, and how many sentences they were told.</summary>
         public List<string> explained;

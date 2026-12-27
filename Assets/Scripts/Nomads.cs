@@ -18,7 +18,7 @@ public partial class Diplomacy
     [Tooltip("Bands of nomads on the map.")]
     [Range(0, 6)] public int nomadBands = 2;
     [Tooltip("Seconds they would take to cross the whole width of the map at speed 1.")]
-    [Min(1f)] public float nomadSeconds = 70f;
+    [Min(1f)] public float nomadSeconds = 125f;
     [Tooltip("Seconds they stay at each camp, at least and at most.")]
     public Vector2 campSeconds = new Vector2(6f, 16f);
     [Tooltip("Words they carry at most; they forget the oldest.")]
@@ -219,19 +219,17 @@ public partial class Diplomacy
         if (band.camp.words.Count > nomadWords)
             band.camp.words.RemoveRange(0, band.camp.words.Count - nomadWords);
 
-        string news, title, text;
+        string title, text;
         Vector4 shift;
         switch (manner)
         {
             case Manner.Preach:
                 title = "A sermon for the nomads";
-                news = "preaches to nomads";
                 text = "Their travellers met nomads, and spoke to them of the gods until the fire went out. The nomads were very polite.";
                 shift = new Vector4(2f, 0f, 0f, 0f);
                 break;
             case Manner.Share:
                 title = "A fire shared with nomads";
-                news = "shares a fire with nomads";
                 text = "Their travellers met nomads, shared their soup, and traded words with them.";
                 shift = new Vector4(0f, 2f, 0f, 0f);
                 if (Random.value < settleChance)
@@ -243,20 +241,17 @@ public partial class Diplomacy
                 break;
             case Manner.Ask:
                 title = "A thousand questions";
-                news = "questions nomads";
                 text = "Their travellers met nomads, and asked them the name of everything in sight. The nomads asked back.";
                 shift = new Vector4(0f, 0f, 2f, 0f);
                 break;
             case Manner.Rob:
                 title = "Nomads robbed";
-                news = "robs nomads";
                 text = "Their travellers met nomads, and took what they had, even their words. The nomads will keep away from them for years.";
                 shift = new Vector4(0f, -1f, 0f, 2f);
                 _lastMeeting[MeetingKey(new Expedition { from = civ }, band.traveller)] = Year + nomadsRemember - yearsBetweenMeetings;
                 break;
             default:
                 title = "Shy travellers";
-                news = "waves at nomads";
                 text = "Their travellers met nomads. Everyone waved, nobody dared to begin, and each went their way.";
                 shift = Vector4.zero;
                 break;
@@ -265,8 +260,6 @@ public partial class Diplomacy
             text += " They learned \"" + string.Join("\" and \"", learned) + "\".";
         if (given.Count > 0)
             text += " The nomads left with \"" + string.Join("\" and \"", given) + "\", to tell others.";
-        Notifications.Instance.AddText(civ.DisplayName + " " + news +
-                                       (learned.Count > 0 ? ": new " + (learned.Count > 1 ? "words " : "word ") + string.Join(", ", learned) + "." : "."));
         civ.Chronicle("expedition", title, text + Civilisation.MovedSentence(civ.SwayBy(shift)));
         Debug.Log("[Nomads] " + civ.DisplayName + " meets them: " + manner + ".");
     }
