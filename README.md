@@ -21,7 +21,7 @@ generated while you play, by AI models running on a server you host yourself.
   meet, and nomads carry words from one civilisation to another.
 - **Reach an ending.** There are six ways to win, from space flight to a lasting peace, and three ways to lose.
 
-The full rules are in the game, under **How to play** in the start menu. The game saves itself, and a world can be
+A short tutorial guides the first game, and can be played again from the start menu. The full rules are in the game, under **How to play** in the start menu. The game saves itself, and a world can be
 shared by its seed.
 
 ## Getting started

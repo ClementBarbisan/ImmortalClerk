@@ -64,6 +64,9 @@ public class CloseOnClickOutside : MonoBehaviour
             // Closing a message of the log leaves the window open.
             if (Hits.Count > 0 && Hits[0].gameObject.GetComponentInParent<Notifications>() != null)
                 return true;
+            // Neither does the tutorial's card.
+            if (Hits.Count > 0 && Hits[0].gameObject.GetComponentInParent<Canvas>().name == "Art Nouveau tutorial")
+                return true;
             foreach (RaycastResult hit in Hits)
             {
                 if (hit.gameObject != null && hit.gameObject.transform.IsChildOf(transform))

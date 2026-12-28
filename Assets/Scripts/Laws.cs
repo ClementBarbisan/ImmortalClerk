@@ -62,6 +62,9 @@ public static class Laws
         public Law[] laws;
     }
 
+    /// <summary>The situation whose laws are a graveyard. It lasts for as long as they live.</summary>
+    public const string Graves = "graves";
+
     /// <summary>In a sentence with this subject, the words repeal a law instead of making one.</summary>
     public const string Repeal = "none";
 
@@ -100,6 +103,21 @@ public static class Laws
                     text = "live above and below one another",
                     origin = "As they could not have more land, they used the same land several times. Everyone knows what the neighbours had for dinner.",
                     lean = new Vector4(0f, 3f, 2f, -2f), room = 1.3f },
+            } },
+        // Any of these laws is a graveyard: without one, a plague goes on for years (Civilisation.HasGraveyard).
+        new Situation { id = Graves, title = "A place for the dead",
+            text = "have no graveyard, and a sickness would spread from their dead",
+            laws = new[]
+            {
+                new Law { id = "graveyard", title = "The Law of the Quiet Field", words = new[] { "death", "stone" },
+                    with = new[] { "dig", "engrave", "plant" },
+                    text = "bury their dead in a graveyard outside the walls",
+                    origin = "They gave the dead a field of their own, with a good view. The living complained that it was the best field.",
+                    lean = new Vector4(2f, 1f, 2f, 0f), plague = 0.7f },
+                new Law { id = "tombs", title = "The Law of the Last House", words = new[] { "tomb", "grave", "mourn", "grieve" },
+                    text = "lay their dead in tombs, in a graveyard of their own",
+                    origin = "Everyone gets a last house, smaller than the first one and much quieter. The neighbours are said to be excellent.",
+                    lean = new Vector4(4f, 2f, 0f, 0f), plague = 0.7f },
             } },
         new Situation { id = "plague", title = "After the plague", crisis = true,
             text = "have seen the plague, and fear its return",

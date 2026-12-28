@@ -100,6 +100,7 @@ public partial class Civilisation
         }
         fate = !string.IsNullOrEmpty(data.conqueredBy)
             ? "you were conquered by the " + PeopleName(data.conqueredBy) + " people, and are no more"
+            : data.wipedOut ? "an epidemic took the last of you, as you had no graveyard, and your cities are ruins now"
             : done ? "you turned away from the adviser, and your cities are ruins now"
             : Knows("aerospatial") ? "you left for the stars" : "you live on";
     }

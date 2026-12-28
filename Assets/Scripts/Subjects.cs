@@ -22,6 +22,9 @@ public class Subjects : MonoBehaviour
 
     [SerializeField] private GameObject _prefabResult;
 
+    /// <summary>The list of a category's words, shown while the player picks one (the verbs and the objects use it too).</summary>
+    public GameObject Picker => _panel;
+
     public void OnDisable()
     {
         foreach(Transform child in _content.transform)

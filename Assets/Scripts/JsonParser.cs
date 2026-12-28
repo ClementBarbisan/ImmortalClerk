@@ -119,6 +119,12 @@ public class JsonParser : MonoBehaviour
         public List<SituationState> situations;
         /// <summary>The year a plague last struck them unprotected (0: never).</summary>
         public int lastPlagueYear;
+        /// <summary>The year the epidemic under way began (0: none), the one it ends by itself, and how many it took (see Population).</summary>
+        public int epidemicSince;
+        public int epidemicUntil;
+        public long epidemicDead;
+        /// <summary>True if an epidemic took the last of them.</summary>
+        public bool wipedOut;
         /// <summary>The year another disaster last struck them unprotected (0: never).</summary>
         public int lastRuinYear;
         /// <summary>The words they once took for another, and understand since (see CivilisationMind); how many times

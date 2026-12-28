@@ -35,6 +35,9 @@ public class Notifications : MonoBehaviour
 
     public void AddText(string currentText)
     {
+        // One thing at a time: the tutorial's card tells what happens meanwhile.
+        if (Tutorial.Guiding)
+            return;
         // The log hides when it's empty.
         gameObject.SetActive(true);
         GameObject go = Instantiate(_text, Vector3.zero, Quaternion.identity, gameObject.transform);

@@ -768,6 +768,8 @@ public partial class Civilisation : MonoBehaviour
     public void AddTurn()
     {
         LifeTurn();
+        if (done)
+            return;
         float research = Nature.research;
         for (int i = 0; i < data.TechnologyTree.Count; i++)
         {
@@ -1591,6 +1593,8 @@ public partial class Civilisation : MonoBehaviour
     {
         if (reason == "conquered")
             return "Their last city fell to the " + PeopleName(data.conqueredBy) + " people, and they are no more.";
+        if (reason == "epidemic")
+            return "An epidemic took about " + CountPeople(data.epidemicDead) + " people, down to the last. They had no graveyard, and nobody was left to dig one.";
         if (reason == "trust")
             return "They no longer trusted your words: their leanings had grown too far apart.";
         Slider value = reason == "religion" ? _religion : reason == "social" ? _social
@@ -1605,12 +1609,17 @@ public partial class Civilisation : MonoBehaviour
 
     void CloseCiv(string reason)
     {
-        bool conquered = reason == "conquered";
+        bool conquered = reason == "conquered", epidemic = reason == "epidemic";
         if (!done && _journal != null)
-            _journal.Add("end", conquered ? "Conquered" : "Turned away from you", WhyTheyLeft(reason));
+            _journal.Add("end", conquered ? "Conquered" : epidemic ? "Nobody left" : "Turned away from you", WhyTheyLeft(reason));
         done = true;
         data.fallenYear = Mathf.Max(1, Player.Instance.turn);
-        if (!conquered)
+        if (epidemic)
+        {
+            Notifications.Instance.AddText("The " + DisplayName + " are no more. " + WhyTheyLeft(reason));
+            Sfx.Play(Sfx.Kind.Rumble);
+        }
+        else if (!conquered)
         {
             Notifications.Instance.AddText(DisplayName + " turns away from you. " + WhyTheyLeft(reason));
             Achievements.Add(Achievements.Mourner);

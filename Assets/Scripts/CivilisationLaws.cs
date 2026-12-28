@@ -35,6 +35,8 @@ public partial class Civilisation
     [SerializeField, Min(1)] private int _relicsForLaw = 2;
     [Tooltip("Years they fear a plague's return.")]
     [SerializeField, Min(0)] private int _plagueFear = 50;
+    [Tooltip("The year from which they wonder where to put their dead.")]
+    [SerializeField, Min(0)] private int _gravesFrom = 20;
     [Tooltip("Years between two troubles while a crisis has no law, and the share of the people each costs.")]
     [SerializeField, Min(1)] private int _yearsPerTrouble = 25;
     [SerializeField, Range(0f, 0.2f)] private float _troubleDeaths = 0.02f;
@@ -154,6 +156,7 @@ public partial class Civilisation
         switch (situation)
         {
             case "crowded": return Fullness >= (already ? _crowded.y : _crowded.x);
+            case Laws.Graves: return already || year >= _gravesFrom || InEpidemic;
             case "plague": return data.lastPlagueYear > 0 && year - data.lastPlagueYear < _plagueFear;
             case "hunger": return Territory.Instance.LivableOf(this) < Territory.Instance.tired + (already ? 5f : 0f);
             case "war":
@@ -263,8 +266,12 @@ public partial class Civilisation
             if (!CanMake(law))
                 continue;
             string word = System.Array.Find(law.words, known.Contains);
-            if (word != null && !words.Contains("\"" + word + "\""))
-                words.Add("\"" + word + "\"");
+            string with = law.with != null ? System.Array.Find(law.with, known.Contains) : null;
+            if (word == null || (law.with != null && with == null))
+                continue;
+            word = "\"" + word + "\"" + (with != null ? " with \"" + with + "\"" : "");
+            if (!words.Contains(word))
+                words.Add(word);
         }
         return words.Count == 0 ? "They don't know the words for a law yet."
             : (words.Count == 1 ? "The word " : "Words like ") + CivilisationJournal.JoinAnd(words) + " could become one.";
@@ -282,7 +289,15 @@ public partial class Civilisation
         if (done || sentence.Count != 3 || data.situations == null)
             return false;
         bool repeal = sentence[0] == Laws.Repeal;
-        foreach (Laws.Situation situation in Laws.All)
+        List<Laws.Situation> situations = new List<Laws.Situation>(Laws.All);
+        // While the sick die in the streets, a graveyard comes before anything else.
+        if (InEpidemic)
+        {
+            Laws.Situation graves = situations.Find(s => s.id == Laws.Graves);
+            situations.Remove(graves);
+            situations.Insert(0, graves);
+        }
+        foreach (Laws.Situation situation in situations)
         {
             JsonParser.SituationState state = StateOf(situation.id);
             if (state == null)
@@ -320,7 +335,8 @@ public partial class Civilisation
             suits += law.lean[i] * (_currentValues[i] - 45f);
             weight += Mathf.Abs(law.lean[i]);
         }
-        float opinion = 0.8f * suits / Mathf.Max(1f, weight) + (situation.crisis && StateOf(situation.id).active ? 10f : 0f);
+        float opinion = 0.8f * suits / Mathf.Max(1f, weight) + (situation.crisis && StateOf(situation.id).active ? 10f : 0f) +
+                        (situation.id == Laws.Graves && InEpidemic ? 30f : 0f);
         return 52f + 0.35f * (_trustIndice.value - 50f) + (repeal ? -opinion : opinion);
     }
 

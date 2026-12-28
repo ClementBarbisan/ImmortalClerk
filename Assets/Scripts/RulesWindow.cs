@@ -12,7 +12,8 @@ public static class RulesWindow
         { "Your part",
             "You are the immortal clerk. You never rule the civilisations of the world: you speak to them, and your words " +
             "shape what they believe, discover and become. The years pass by themselves; the buttons at the bottom right " +
-            "stop the years or hurry them. The world is a planet: drag it to turn it, and use the wheel to come closer." },
+            "stop the years or hurry them. The world is a planet: drag it to turn it, and use the wheel to come closer. The Tutorial, on the " +
+            "start menu, guides you through your first sentence." },
         { "Speaking",
             "Click a civilisation's name on the map to visit it. Choose a subject, a verb and an object, then Submit. Each word " +
             "leans towards religion, social life, science or conquest, and moves the civilisation that way. A word they have " +
@@ -67,6 +68,12 @@ public static class RulesWindow
             "prosper on a healthy land, with a strong social life, allies, and what feeds and heals them: herding, irrigation, cooking, medicine, trade, biology. " +
             "War, famine, plague and long journeys cost lives: a war takes some every year, more against a large or warlike enemy, and each battle for a land takes more. More lands and more discoveries make room for more people, and a land that changes hands takes " +
             "its people with it." },
+        // Population.cs: _epidemicYears, _epidemicDeaths, HasGraveyard; Laws.Graves.
+        { "Epidemics and graveyards",
+            "A plague that finds a people without a <b>graveyard</b> becomes an epidemic: it kills more every year, for 10 to 30 years, and can " +
+            "take the very last of them. Small peoples go first. Give them a graveyard before it comes, or while it lasts: <b>mourn</b>, <b>tomb</b> or <b>grave</b> in a " +
+            "sentence, or <b>death</b> or <b>stone</b> with <b>dig</b>, <b>engrave</b> or <b>plant</b>. It is a law, so a people that votes can refuse it, though rarely " +
+            "during an epidemic. With a graveyard, a plague kills only once. Medicine or biology keeps it away altogether." },
         // Laws.cs, CivilisationLaws.cs: _crowded, _strongLeaning, _strongTogether, _weakLeaning, _leaningLawFrom, _votesFrom, _lawOutlives, _yearsPerTrouble.
         { "Laws",
             "What a civilisation goes through can call for a law: too many people on a little land, hunger, war, a plague, a disaster, empty houses, hardly any land left " +

@@ -32,6 +32,12 @@ public class StartMenu : MonoBehaviour
         rulesRect.sizeDelta = new Vector2(170f, 44f);
         rulesRect.anchoredPosition = new Vector2(70f, 70f);
 
+        Button tutorial = UiKit.MakeButton(canvas, "Tutorial", 18f, StartTutorial);
+        RectTransform tutorialRect = (RectTransform)tutorial.transform;
+        tutorialRect.anchorMin = tutorialRect.anchorMax = tutorialRect.pivot = Vector2.zero;
+        tutorialRect.sizeDelta = new Vector2(170f, 44f);
+        tutorialRect.anchoredPosition = new Vector2(70f, 124f);
+
         // The game left in progress, if there is one.
         if (!SaveFile.CanKeep)
         {
@@ -52,9 +58,9 @@ public class StartMenu : MonoBehaviour
             resumeRect.anchoredPosition = new Vector2(0f, -120f);
         }
 
-        // Always there, but pale when there is nothing to erase: no saved game, no achievement and no secret found.
+        // Always there, but pale when there is nothing to erase: no saved game, no achievement, no secret found and no tutorial seen.
         Button reset = UiKit.MakeButton(canvas, "Reset", 18f, () => ResetWindow.Open(saved, EraseAll));
-        reset.interactable = saved != null || Achievements.Any || Secrets.Found > 0;
+        reset.interactable = saved != null || Achievements.Any || Secrets.Found > 0 || Tutorial.Seen;
         RectTransform resetRect = (RectTransform)reset.transform;
         resetRect.anchorMin = resetRect.anchorMax = resetRect.pivot = new Vector2(0.5f, 0.5f);
         resetRect.sizeDelta = new Vector2(170f, 44f);
@@ -107,6 +113,7 @@ public class StartMenu : MonoBehaviour
     /// <summary>Goes on with the saved game.</summary>
     private void ContinueGame()
     {
+        Tutorial.Wanted = false;
         if (GameSave.Continue())
             SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex + 1);
     }
@@ -117,12 +124,23 @@ public class StartMenu : MonoBehaviour
         GameSave.Delete();
         Achievements.Delete();
         Secrets.Delete();
+        Tutorial.Delete();
         SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
     }
 
     /// <summary>A new game; it takes the place of the saved one at its first save.</summary>
     public void ChangeLevel(bool debug)
     {
+        // The very first game is a guided one.
+        NewGame(debug, !Tutorial.Seen && !Achievements.Any && GameSave.Read() == null);
+    }
+
+    /// <summary>A guided game, with the words' names like the Start button's. The saved one stays until the player chooses to play on.</summary>
+    private void StartTutorial() => NewGame(true, true);
+
+    private void NewGame(bool debug, bool guided)
+    {
+        Tutorial.Wanted = guided;
         GameSave.StartNew();
         PlayerPrefs.SetString("debug", debug.ToString());
         // The seed typed in, so a world can be shared; none makes a new world.

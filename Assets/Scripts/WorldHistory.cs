@@ -145,6 +145,8 @@ public static class WorldHistory
             return known + ", and fell to " + (conqueror != null ? conqueror.DisplayName : "an enemy") +
                    " in the year " + civ.data.fallenYear + ".";
         }
+        if (civ.data.wipedOut)
+            return known + ", and an epidemic took the last of them in the year " + civ.data.fallenYear + ".";
         if (civ.done)
             return known + ", and turned away from you in the year " + civ.data.fallenYear + ".";
         string age = civ.LatestAge();

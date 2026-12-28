@@ -39,6 +39,9 @@ public class Planet : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHa
     /// <summary>Goes up each time the planet turned or changed size: what is drawn on it must be drawn again.</summary>
     public int Turns { get; private set; }
 
+    /// <summary>True once the player has dragged it or used the wheel.</summary>
+    public bool Moved { get; private set; }
+
     /// <summary>The planet's radius, in canvas units.</summary>
     public float Radius => _rect.rect.height * size * _zoom;
 
@@ -204,6 +207,7 @@ public class Planet : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHa
         // The land follows the finger.
         Vector2 turn = -eventData.delta / (Mathf.Max(0.01f, transform.lossyScale.x) * Radius);
         Face(_facing + turn);
+        Moved = true;
         _speed = Vector2.Lerp(_speed, turn / Mathf.Max(0.001f, Time.unscaledDeltaTime), 0.5f);
         _lastDrag = Time.unscaledTime;
     }
@@ -221,6 +225,7 @@ public class Planet : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHa
 
     public void OnScroll(PointerEventData eventData)
     {
+        Moved = true;
         _wantedZoom = Mathf.Clamp(_wantedZoom * Mathf.Pow(1.15f, Mathf.Clamp(eventData.scrollDelta.y, -3f, 3f)), 1f, closest);
     }
 

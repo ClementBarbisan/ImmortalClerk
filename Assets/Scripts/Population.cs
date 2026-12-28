@@ -6,7 +6,7 @@ using UnityEngine;
 /// How many people a civilisation is. Its prosperity (0 to 100) decides if they are more or fewer each year: a healthy
 /// land, a warm social life, allies and what feeds or heals them raise it; wars lower it. Their lands and discoveries
 /// give room to a certain number. Wars, disasters and forced journeys take lives, and a land that changes hands takes its
-/// people with it.
+/// people with it. A plague goes on for years among a people without a graveyard, and can take the last of them.
 /// </summary>
 public partial class Civilisation
 {
@@ -30,7 +30,14 @@ public partial class Civilisation
     [Tooltip("Share of the people lost in a battle for a land, by those who win it and by those who lose it.")]
     [SerializeField] private Vector2 _battleDeaths = new Vector2(0.01f, 0.025f);
 
-    /// <summary>They are never fewer than this while the civilisation lives.</summary>
+    [Tooltip("How many years an epidemic lasts without a graveyard, at least and at most.")]
+    [SerializeField] private Vector2Int _epidemicYears = new Vector2Int(10, 30);
+    [Tooltip("Share of the people it takes the first year, what each year adds to it, and the most it takes in a year.")]
+    [SerializeField] private Vector3 _epidemicDeaths = new Vector3(0.04f, 0.01f, 0.16f);
+    [Tooltip("Years between two messages about an epidemic.")]
+    [SerializeField, Min(1)] private int _epidemicNews = 8;
+
+    /// <summary>They are never fewer than this while the civilisation lives: an epidemic that leaves no more ends it.</summary>
     private const long FewestPeople = 50;
 
     /// <summary>How much more room each discovery makes, as a share of what the lands feed at first.</summary>
@@ -184,6 +191,86 @@ public partial class Civilisation
         return lost > 0 ? " About " + CountPeople(lost) + " people died." : "";
     }
 
+    // ---------------------------------------------------------------- Epidemics
+
+    /// <summary>True while a sickness spreads among them year after year.</summary>
+    public bool InEpidemic => !done && data.epidemicSince > 0;
+
+    /// <summary>True if they have a law for their dead: a plague then ends with the year it came.</summary>
+    public bool HasGraveyard => Laws.Find(StateOf(Laws.Graves)?.law) != null;
+
+    /// <summary>
+    /// A plague struck them and nothing they know protects them. Without a graveyard it becomes an epidemic. Returns
+    /// what happens to their dead, for the journal. dead: how many it has taken already.
+    /// </summary>
+    private string StartEpidemic(int year, long dead)
+    {
+        if (HasGraveyard)
+            return " They buried their dead in the graveyard, and the sickness stayed there with them.";
+        data.epidemicSince = Mathf.Max(1, year);
+        data.epidemicUntil = year + Random.Range(_epidemicYears.x, _epidemicYears.y + 1);
+        data.epidemicDead = dead;
+        string cure = EpidemicCure();
+        Notify(DisplayName + " : they have no graveyard, and the sickness spreads from their dead. It could take them all. " + cure);
+        return " They have no graveyard: the dead lie in the streets, and the sickness spreads from them. " + cure;
+    }
+
+    private string EpidemicCure()
+    {
+        return "Only a graveyard or medicine would stop it. " + Hint(Laws.All.Find(s => s.id == Laws.Graves));
+    }
+
+    /// <summary>A year of epidemic: it kills more each year until a graveyard, a remedy or time ends it, or nobody is left.</summary>
+    private void UpdateEpidemic(int year)
+    {
+        if (!InEpidemic)
+            return;
+        string protector = Disasters.Protector(Disasters.All.Find(d => d.id == "plague"), data);
+        if (HasGraveyard || protector != null || year >= data.epidemicUntil)
+        {
+            EndEpidemic(HasGraveyard ? "They buried their dead at last, and the sickness went into the ground with them."
+                : protector != null ? "Their " + protector + " found the remedy, and the sick got up again."
+                : "One spring, nobody new fell ill. They still have no graveyard, and the next sickness will find them the same.");
+            return;
+        }
+        int years = year - data.epidemicSince;
+        if (years <= 0)
+            return;
+        float share = Mathf.Min(_epidemicDeaths.z, _epidemicDeaths.x + _epidemicDeaths.y * (years - 1)) * LawShelter("plague") *
+                      (1f + _harderOnDeadLand * (1f - LandHealth));
+        long before = People, lost = System.Math.Min(before, (long)System.Math.Ceiling(before * (double)Mathf.Clamp01(share)));
+        _growth -= share;
+        if (before - lost <= FewestPeople)
+        {
+            // Too few are left to bury each other.
+            data.epidemicDead += before;
+            data.epidemicSince = 0;
+            data.wipedOut = true;
+            Debug.Log("[Epidemics] " + DisplayName + ", year " + year + ": nobody left after " + years + " years.");
+            CloseCiv("epidemic");
+            return;
+        }
+        data.people = before - lost;
+        data.epidemicDead += lost;
+        if (years % _epidemicNews == 0)
+            Notify(DisplayName + " : the epidemic has taken about " + CountPeople(data.epidemicDead) + " people, and " +
+                   CountPeople(data.people) + " are left. " + EpidemicCure());
+        _journal?.ShowLatest();
+    }
+
+    private void EndEpidemic(string why)
+    {
+        int years = Mathf.Max(1, Player.Instance.turn - data.epidemicSince);
+        string toll = data.epidemicDead <= 0 ? "" : " It took about " + CountPeople(data.epidemicDead) + " people in " + years +
+                                                    (years == 1 ? " year." : " years.");
+        data.epidemicSince = 0;
+        // They fear its return from now on.
+        data.lastPlagueYear = Mathf.Max(1, Player.Instance.turn);
+        Notify(DisplayName + " : the epidemic is over." + toll);
+        _journal?.Add("disaster", "The end of the epidemic", why + toll);
+        Debug.Log("[Epidemics] " + DisplayName + ", year " + Player.Instance.turn + ": over." + toll);
+    }
+
     /// <summary>The people of a land taken from another civilisation are theirs now.</summary>
     private void TakePeopleOf(Civilisation holder)
     {
@@ -200,7 +287,8 @@ public partial class Civilisation
     public string DescribePeople()
     {
         return done ? "" : "<b>" + CountPeople(People) + "</b> people, " +
-                           (PeopleTrend > 0 ? "more every year" : PeopleTrend < 0 ? "fewer every year" : "about as many as last year");
+                           (PeopleTrend > 0 ? "more every year" : PeopleTrend < 0 ? "fewer every year" : "about as many as last year") +
+                           (InEpidemic ? ". <b>An epidemic is spreading</b>, and they have no graveyard" : "");
     }
 
     /// <summary>A number of people, easy to read: 940, 12,400, 1.3 million.</summary>

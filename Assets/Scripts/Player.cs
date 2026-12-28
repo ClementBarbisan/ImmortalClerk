@@ -169,8 +169,9 @@ public class Player : MonoBehaviour
     /// <summary>Writes the game in progress, to continue it later.</summary>
     private void SaveGame()
     {
-        // Nothing to keep before the lands are shared out, or once the game ended.
-        if (_ended || _civilisations == null || Territory.Instance == null || !Territory.Instance.Ready)
+        // Nothing to keep before the lands are shared out, or once the game ended. A guided game takes the place of the
+        // saved one only when the player plays on.
+        if (_ended || Tutorial.Guiding || _civilisations == null || Territory.Instance == null || !Territory.Instance.Ready)
             return;
         _nextSave = Time.unscaledTime + autosaveSeconds;
         GameSave.State state = new GameSave.State
@@ -213,7 +214,17 @@ public class Player : MonoBehaviour
         // A refreshed or closed page doesn't quit the game: it is saved there and then.
         SaveFile.CallOnLeave(gameObject.name, nameof(SaveGame));
         BuildSpeedBox();
+        if (Tutorial.Wanted && GameSave.Loaded == null)
+            Tutorial.Begin(gameObject);
     }
+
+    /// <summary>For the tutorial: the civilisations, the box of the speed buttons, and the button of a word keeper there is.</summary>
+    public IReadOnlyList<Civilisation> Civilisations => _civilisations;
+    /// <summary>True while a civilisation's or a word keeper's window is open.</summary>
+    public bool WindowOpen => _open;
+    public RectTransform SpeedSpot => _speedBox != null ? (RectTransform)_speedBox.transform : null;
+    public GameObject FirstKeeper => _wordKeepers.Count > 0 && _wordKeepers[0] != null
+        ? _wordKeepers[0].GetComponent<WordKeeper>().buttonOpen : null;
 
     /// <summary>
     /// In the bottom-right corner of the map: buttons to pause the years or speed them up, and the world's
@@ -264,7 +275,7 @@ public class Player : MonoBehaviour
     }
 
     /// <summary>Saves the game and goes back to the start menu, where Continue takes it up again.</summary>
-    private void BackToMenu()
+    public void BackToMenu()
     {
         if (_ended)
             return;
@@ -296,7 +307,8 @@ public class Player : MonoBehaviour
     {
         get
         {
-            if (_speedIndex == 0)
+            // The years wait for a player who is learning.
+            if (_speedIndex == 0 || Tutorial.Guiding)
                 return 0f;
             if (speeds == null || speeds.Length == 0)
                 return _speedIndex;

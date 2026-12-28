@@ -224,6 +224,9 @@ public partial class Civilisation
             return;
         UpdatePeople();
         UpdateLaws(year);
+        UpdateEpidemic(year);
+        if (done)
+            return;
         UpdateWish(year);
         UpdateDisasters(year);
         UpdateRelics(year);
@@ -563,9 +566,13 @@ public partial class Civilisation
         string moved = CivilisationJournal.DescribeShift(before, _currentValues);
         if (!spared && !disaster.wonder)
         {
+            long alive = People;
             text += DisasterDeaths(disaster.id, harder);
             if (disaster.id == "plague")
+            {
                 data.lastPlagueYear = Mathf.Max(1, year);
+                text += StartEpidemic(year, alive - People);
+            }
             else
                 data.lastRuinYear = Mathf.Max(1, year);
             if (disaster.losesLand && Territory.Instance != null && Territory.Instance.LoseLand(this))
