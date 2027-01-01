@@ -157,7 +157,7 @@ public partial class Civilisation
         {
             case "crowded": return Fullness >= (already ? _crowded.y : _crowded.x);
             case Laws.Graves: return already || year >= _gravesFrom || InEpidemic;
-            case "plague": return data.lastPlagueYear > 0 && year - data.lastPlagueYear < _plagueFear;
+            case "plague": return data.lastPlagueYear > 0 && year - data.lastPlagueYear < _plagueFear || AllySick();
             case "hunger": return Territory.Instance.LivableOf(this) < Territory.Instance.tired + (already ? 5f : 0f);
             case "war":
                 foreach (Civilisation other in AllCivilisations())

@@ -201,17 +201,18 @@ public partial class Civilisation
 
     /// <summary>
     /// A plague struck them and nothing they know protects them. Without a graveyard it becomes an epidemic. Returns
-    /// what happens to their dead, for the journal. dead: how many it has taken already.
+    /// what happens to their dead, for the journal. dead: how many it has taken already; length: how long it lasts, beside one
+    /// born at home; cause: where it comes from, for the message.
     /// </summary>
-    private string StartEpidemic(int year, long dead)
+    private string StartEpidemic(int year, long dead, float length = 1f, string cause = null)
     {
         if (HasGraveyard)
             return " They buried their dead in the graveyard, and the sickness stayed there with them.";
         data.epidemicSince = Mathf.Max(1, year);
-        data.epidemicUntil = year + Random.Range(_epidemicYears.x, _epidemicYears.y + 1);
+        data.epidemicUntil = year + Mathf.Max(3, Mathf.RoundToInt(Random.Range(_epidemicYears.x, _epidemicYears.y + 1) * length));
         data.epidemicDead = dead;
         string cure = EpidemicCure();
-        Notify(DisplayName + " : they have no graveyard, and the sickness spreads from their dead. It could take them all. " + cure);
+        Notify(DisplayName + " : " + (cause != null ? "the plague, " + cause + "! T" : "t") + "hey have no graveyard, and the sickness spreads from their dead. It could take them all. " + cure);
         return " They have no graveyard: the dead lie in the streets, and the sickness spreads from them. " + cure;
     }
 
@@ -255,6 +256,7 @@ public partial class Civilisation
         if (years % _epidemicNews == 0)
             Notify(DisplayName + " : the epidemic has taken about " + CountPeople(data.epidemicDead) + " people, and " +
                    CountPeople(data.people) + " are left. " + EpidemicCure());
+        Diplomacy.Instance?.Flee(this);
         _journal?.ShowLatest();
     }
 

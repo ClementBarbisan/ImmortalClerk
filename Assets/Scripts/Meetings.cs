@@ -249,6 +249,7 @@ public partial class Diplomacy
     private void Conclude(Talk talk)
     {
         Civilisation a = talk.a.from, b = talk.b.from;
+        ShareSickness(talk.a, talk.b);
         if (talk.a.band != null || talk.b.band != null)
         {
             Civilisation civ = talk.a.band != null ? b : a;
@@ -257,6 +258,8 @@ public partial class Diplomacy
             return;
         }
         if (a == null || b == null || a.done || b.done)
+            return;
+        if (CompareLegends(a, b))
             return;
         float toneA = talk.toneA / linesEach, toneB = talk.toneB / linesEach;
         string met = a.DisplayName + " and " + b.DisplayName + " meet on the way: ";

@@ -48,6 +48,11 @@ public partial class Diplomacy
         public Band band;
         /// <summary>One meeting for each journey.</summary>
         public bool met;
+        /// <summary>They carry the sickness of an epidemic; how many flee one with them (Contagion).</summary>
+        public bool sick;
+        public int fleeing;
+        /// <summary>What the label says now.</summary>
+        public string said;
         public RectTransform marker, icon;
         public TextMeshProUGUI label;
         public RectTransform plate;
@@ -67,6 +72,7 @@ public partial class Diplomacy
 
     private void Depart(Expedition e, string drawing)
     {
+        e.sick = e.from.Contagious;
         e.sails = drawing == "boat";
         if (!e.sails && drawing != "balloon" && !e.isEnvoy && KnowsRoads(e.from))
             e.pace *= roadPace;
@@ -144,6 +150,10 @@ public partial class Diplomacy
 
     private static void Say(Expedition e, string what)
     {
+        e.said = what;
+        if (e.sick)
+            what = what.Length > 0 ? what + ", coughing" : "coughing";
+        e.label.color = e.sick ? SickColour : ArtNouveauPainter.Ivory;
         e.label.text = NameOf(e) + (what.Length > 0 ? ": " + what : "");
         float width = e.label.GetPreferredValues(e.label.text).x + 10f;
         Vector2 under = new Vector2(0.5f, 0f);
@@ -160,7 +170,7 @@ public partial class Diplomacy
         for (int i = _travelling.Count - 1; i >= 0; i--)
         {
             Expedition e = _travelling[i];
-            if (e.from == null || e.from.done || (e.toPeople && e.to == null))
+            if (e.from == null || (e.from.done && e.fleeing == 0) || (e.toPeople && e.to == null))
             {
                 Remove(e);
                 continue;
@@ -178,13 +188,16 @@ public partial class Diplomacy
                 continue;
             if (e.home)
             {
+                BackHome(e);
                 Remove(e);
                 continue;
             }
             int relics = e.from.data.relics?.Count ?? 0;
             Action arrive = e.arrive;
             e.arrive = null;
-            arrive?.Invoke();
+            bool sentAway = StoppedAtTheDoor(e);
+            if (!sentAway)
+                arrive?.Invoke();
             // The game may have ended there.
             if (e.marker == null || !_travelling.Contains(e))
                 continue;
@@ -209,7 +222,7 @@ public partial class Diplomacy
             foreach (OnPlanet dot in e.trail)
                 dot.gameObject.SetActive(false);
             bool relic = (e.from.data.relics?.Count ?? 0) > relics;
-            Say(e, relic ? "home with a relic" : "going home");
+            Say(e, relic ? "home with a relic" : sentAway ? "sent away" : "going home");
             if (relic)
                 MakeImage(e.marker, "cargo", "relic", travellerSize * 0.6f).rectTransform.anchoredPosition =
                     new Vector2(0f, travellerSize * 0.78f);

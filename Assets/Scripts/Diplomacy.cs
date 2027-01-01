@@ -646,6 +646,8 @@ public partial class Diplomacy : MonoBehaviour
             _territory.VisitFallen(from, to);
             return;
         }
+        if (CompareLegends(from, to))
+            return;
         Vector4 mine = from.Values, theirs = to.Values;
         float high = _territory.highValue;
         bool hostile = from.Warlike >= high && from.Warlike >= from.Friendly;

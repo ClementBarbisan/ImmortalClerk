@@ -99,6 +99,15 @@ public class LawsWindow : MonoBehaviour
         }
         if (!any)
             Add("No laws", "They have no laws, and nothing calls for one yet.");
+        List<JsonParser.Saying> legends = _civ.Legends;
+        if (legends.Count > 0)
+        {
+            StringBuilder text = new StringBuilder();
+            foreach (JsonParser.Saying legend in legends)
+                text.Append("- <b>").Append(legend.told).Append("</b>, ").Append(legend.kind).Append(" since year ").Append(legend.since)
+                    .Append(legend.told == legend.said ? ". It is what you said." : ". You said \"" + legend.said + "\".").Append('\n');
+            Add("What they say that you said", text.Append("<i>").Append(_civ.LegendHelp()).Append("</i>").ToString());
+        }
         return rows;
     }
 

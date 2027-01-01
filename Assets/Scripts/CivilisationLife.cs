@@ -227,6 +227,8 @@ public partial class Civilisation
         UpdateEpidemic(year);
         if (done)
             return;
+        UpdateQuarrel(year);
+        UpdateLegends(year);
         UpdateWish(year);
         UpdateDisasters(year);
         UpdateRelics(year);
@@ -666,6 +668,7 @@ public partial class Civilisation
         Debug.Log("[Lands] " + DisplayName + " moves from " + from + " to " + to + " (" + before + " to " + after + ").");
         UpdateValueEvents();
         CheckCollapse();
+        SomeStayBehind();
     }
 
     /// <summary>Their land is dead and there is no better one they can reach.</summary>
@@ -874,6 +877,9 @@ public partial class Civilisation
             MovedSentence(moved));
         leader.Chronicle("conversion", "The conversion of " + DisplayName,
             "The " + DisplayName + " people took their faith.");
+        // With the faith come the words it is made of.
+        foreach (JsonParser.Saying legend in leader.Legends)
+            TakeLegend(leader, legend);
         Debug.Log("[Lands] " + DisplayName + " takes the faith of " + leader.DisplayName + ".");
         Sfx.Play(Sfx.Kind.Chime);
     }

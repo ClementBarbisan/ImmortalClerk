@@ -755,7 +755,7 @@ public partial class Civilisation : MonoBehaviour
                        ? " Their land is worn out and feeds them badly." : ""),
             neighbours = StoryInterpreter.DescribeNeighbours(position, others),
             values = (_imageGenerator.DescribeLeanings(_currentValues) + " " +
-                      Concepts.Describe(Concepts.Of(data)) + " " + DescribeLaws() + " " + DescribeMind()).Trim(),
+                      Concepts.Describe(Concepts.Of(data)) + " " + DescribeLaws() + " " + DescribeLegends() + " " + DescribeMind()).Trim(),
             technology = technology,
             words = words,
             year = Player.Instance != null ? Player.Instance.turn : -1
@@ -936,8 +936,10 @@ public partial class Civilisation : MonoBehaviour
         }
         WriteSentenceInJournal(sentence, wordTechs, _techFound ? data.TechnologyTree[techIndex] : null, knownTech,
             valuesBefore);
-        CheckLaw(sentence);
+        bool law = CheckLaw(sentence);
         bool secret = CheckSecret(sentence);
+        CheckLegend(said);
+        RememberSaying(said, sentence, secret || _techFound ? 3 : law ? 2 : 1);
         UpdateValueEvents();
         CheckCollapse();
         // The card of a secret sentence speaks for them.

@@ -167,6 +167,17 @@ public class ClerkMirror : MonoBehaviour
         if (misunderstood > 0)
             text += " " + (misunderstood == 1 ? "Once" : misunderstood + " times") +
                     ", they heard something else than what you meant, because of what you had taught them before.";
+        // What became of the sentences they kept.
+        int legends = 0;
+        foreach (Civilisation civ in civs)
+            foreach (JsonParser.Saying legend in civ.Legends)
+            {
+                if (legend.told == legend.said || legends >= 3)
+                    continue;
+                text += (legends++ == 0 ? "\n\nThey still repeat your words. " : " ") + "The " + civ.DisplayName + " people " + (civ.done ? "said" : "say") +
+                        " \"" + legend.told + "\"; you had said \"" + legend.said + "\".";
+                break;
+            }
         _text = text + "\n\n<i>You thought you were showing them the world. You were showing them how you see it.</i>";
     }
 

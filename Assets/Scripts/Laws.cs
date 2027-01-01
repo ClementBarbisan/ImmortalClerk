@@ -62,6 +62,9 @@ public static class Laws
         public Law[] laws;
     }
 
+    /// <summary>The law that keeps sick strangers outside, and their own sick inside (Contagion).</summary>
+    public const string Quarantine = "quarantine";
+
     /// <summary>The situation whose laws are a graveyard. It lasts for as long as they live.</summary>
     public const string Graves = "graves";
 
@@ -119,8 +122,8 @@ public static class Laws
                     origin = "Everyone gets a last house, smaller than the first one and much quieter. The neighbours are said to be excellent.",
                     lean = new Vector4(4f, 2f, 0f, 0f), plague = 0.7f },
             } },
-        new Situation { id = "plague", title = "After the plague", crisis = true,
-            text = "have seen the plague, and fear its return",
+        new Situation { id = "plague", title = "The fear of the plague", crisis = true,
+            text = "have seen the plague, at home or among their friends, and fear it",
             laws = new[]
             {
                 new Law { id = "procession", title = "The Law of the Long Procession", leaning = Leaning.Religion, words = new[] { "gods", "hymn", "life", "sing", "pray", "temple", "miracle" },
@@ -131,8 +134,8 @@ public static class Laws
                     text = "write down who falls ill, where and when",
                     origin = "They drew a cross on the map for every sick house. All the crosses stood around the same well, which was very embarrassing for the well.",
                     lean = new Vector4(-3f, 0f, 5f, 0f), plague = 0.35f, research = 1.05f },
-                new Law { id = "quarantine", title = "The Closed Door", words = new[] { "death", "cave", "wall", "solitude", "exile", "island", "imprison" },
-                    text = "lock their doors as soon as somebody coughs",
+                new Law { id = Quarantine, title = "The Closed Door", words = new[] { "death", "cave", "wall", "solitude", "exile", "island", "imprison" },
+                    text = "lock their doors as soon as somebody coughs, and open them to no stranger who does",
                     origin = "Whoever coughs stays in for forty days, and so does whoever asks how they are.",
                     lean = new Vector4(0f, -4f, 3f, 0f), plague = 0.4f, friendship = -5f, travelYears = 1.3f },
                 new Law { id = "washing", title = "The Law of Clean Hands", words = new[] { "water", "well", "soap", "lye", "body", "remedy", "disease", "heal" },

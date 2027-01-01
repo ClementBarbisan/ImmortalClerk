@@ -37,7 +37,9 @@ public static class Goals
             reached = civs => Player.Instance.turn >= 200 && !Array.Exists(civs, c => c.done) },
         new Goal { id = "quiet", title = "The Quiet Scholars",
             text = "Lead a people to 8 discoveries without a single war.",
-            reached = civs => Array.Exists(civs, c => !c.done && c.DiscoveryCount() >= 8 && !Wrote(c, "war", null)) },
+            reached = civs => Array.Exists(civs, c => !c.done && c.DiscoveryCount() >= 8 && !Wrote(c, "war", null) &&
+                // A people born of another has its discoveries, not its wars.
+                string.IsNullOrEmpty(c.data.parent)) },
         new Goal { id = "torn", title = "Torn in Two",
             text = "Have one people know both nihilism and hope.",
             reached = civs => Array.Exists(civs, c => Knows(c, "nihilism") && Knows(c, "hope")) },

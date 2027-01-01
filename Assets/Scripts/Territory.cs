@@ -58,6 +58,11 @@ public partial class Territory : MonoBehaviour
         new Color(0.45f, 0.24f, 0.45f), // plum
         new Color(0.38f, 0.50f, 0.20f), // olive
         new Color(0.20f, 0.30f, 0.60f), // blue
+        // For those who join during the game (Schisms).
+        new Color(0.78f, 0.47f, 0.50f), // rose
+        new Color(0.42f, 0.62f, 0.72f), // sky
+        new Color(0.42f, 0.30f, 0.20f), // brown
+        new Color(0.56f, 0.56f, 0.52f), // stone
     };
 
     private int _cols;

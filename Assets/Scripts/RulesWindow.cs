@@ -74,6 +74,23 @@ public static class RulesWindow
             "take the very last of them. Small peoples go first. Give them a graveyard before it comes, or while it lasts: <b>mourn</b>, <b>tomb</b> or <b>grave</b> in a " +
             "sentence, or <b>death</b> or <b>stone</b> with <b>dig</b>, <b>engrave</b> or <b>plant</b>. It is a law, so a people that votes can refuse it, though rarely " +
             "during an epidemic. With a graveyard, a plague kills only once. Medicine or biology keeps it away altogether." },
+        // Contagion.cs: catchChance, fleeChance, _immuneYears.
+        { "The sickness travels",
+            "An epidemic leaves with caravans, ships, envoys and nomads, and with those who flee, to their allies first: an ally is a gift and a " +
+            "risk. Travellers who carry it are <b>coughing</b>, on the map. A people with the law of <b>the Closed Door</b> lets no sick stranger in, and none of its own sick out, " +
+            "but the allies it sends away may not forgive it. It can make that law when it has seen the plague, or when an ally has it. After a plague, a people doesn't catch another from travellers for 40 years." },
+        // Schisms.cs: _torn, _tooWide, _holdsTogether, _yearsToPart, _leftBehindChance.
+        { "One people becomes two",
+            "From the year 60, a people of 1,500 or more can split: when its two strongest leanings are both high and nearly equal, or when its country is very wide. You are told " +
+            "20 years before. A social life of 55 or more holds it together, and so does a clear choice between the two leanings. When a people moves to another land, " +
+            "some may also refuse to follow. The new people knows most of what you taught the first, but each side keeps words the other lost, and leans its own way: " +
+            "they soon understand the same sentence differently. They part as friends, in silence, or at war." },
+        // Legends.cs: _legendAfter, _dogmatic, _legendTrust, legendWarChance.
+        { "Your words become legends",
+            "After 50 years or more, a sentence you said can come back as a proverb, a commandment, a first principle or a war cry, with a word changed on the way, and it " +
+            "pushes them a little that way. Laws, in their window, shows what they say and what you said. Say it as they do, and they love you for it. Say what you " +
+            "really said, and they correct it, unless their religion is 60 or more: then it is a heresy. Two peoples who tell the same sentence differently may end an " +
+            "alliance or go to war over it, and two who tell it the same way become friends." },
         // Laws.cs, CivilisationLaws.cs: _crowded, _strongLeaning, _strongTogether, _weakLeaning, _leaningLawFrom, _votesFrom, _lawOutlives, _yearsPerTrouble.
         { "Laws",
             "What a civilisation goes through can call for a law: too many people on a little land, hunger, war, a plague, a disaster, empty houses, hardly any land left " +

@@ -36,6 +36,8 @@ public partial class Diplomacy
     {
         public Vector2 at;
         public List<string> words = new List<string>();
+        /// <summary>The year until which they carry a sickness (Contagion).</summary>
+        public int sickUntil;
     }
 
     /// <summary>A band of nomads; its Expedition has no people, and is what others meet.</summary>
@@ -97,7 +99,7 @@ public partial class Diplomacy
                     HearWords(camp, civs[0]);
             }
             Band band = new Band { number = i, camp = camp, wait = Random.Range(campSeconds.x, campSeconds.y) };
-            band.traveller = new Expedition { band = band, purpose = "" };
+            band.traveller = new Expedition { band = band, purpose = "", sick = Year < camp.sickUntil };
             MakeMarker(band.traveller, "tent", NomadColour);
             _bands.Add(band);
             PlaceBand(band);
@@ -127,6 +129,11 @@ public partial class Diplomacy
         foreach (Band band in _bands)
         {
             Expedition e = band.traveller;
+            if (e.sick && Year >= band.camp.sickUntil)
+            {
+                e.sick = false;
+                Say(e, e.said);
+            }
             if (e.talk != null)
             {
                 if (band.walking)

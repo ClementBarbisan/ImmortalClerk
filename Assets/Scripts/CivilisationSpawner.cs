@@ -77,4 +77,19 @@ public class CivilisationSpawner : MonoBehaviour
         // The rest of the game isn't bound to the seed.
         Random.InitState(System.Environment.TickCount);
     }
+
+    /// <summary>During the game, a people parted from another (Schisms): made like one of a saved game.</summary>
+    public Civilisation Found(JsonParser.Data data, Vector4 values, Civilisation parent)
+    {
+        string number = FindObjectsByType<Civilisation>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length.ToString();
+        SchismPictures.Inherit(parent.name, number);
+        GameSave.Next = new GameSave.People { name = number, values = values, data = data };
+        Civilisation civ = Instantiate(_civilisation, transform);
+        GameSave.Next = null;
+        civ.name = number;
+        KeepOnScreen.Leave(civ.OpenButton);
+        OnPlanet.Pin(civ.OpenButton.transform, data.city);
+        civ.gameObject.layer = default;
+        return civ;
+    }
 }

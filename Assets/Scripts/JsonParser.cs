@@ -125,6 +125,17 @@ public class JsonParser : MonoBehaviour
         public long epidemicDead;
         /// <summary>True if an epidemic took the last of them.</summary>
         public bool wipedOut;
+        /// <summary>The people (object name) they parted from, or empty, and when; what divides them now, since when (0: nothing),
+        /// and the year from which they may quarrel again (see Schisms).</summary>
+        public string parent;
+        public int partedYear;
+        public string quarrel;
+        public int quarrelSince;
+        public int nextQuarrelYear;
+        /// <summary>The player's sentences they remember, some of them legends now, and the year the next one may become one
+        /// (see Legends).</summary>
+        public List<Saying> sayings;
+        public int nextLegendYear;
         /// <summary>The year another disaster last struck them unprotected (0: never).</summary>
         public int lastRuinYear;
         /// <summary>The words they once took for another, and understand since (see CivilisationMind); how many times
@@ -138,6 +149,23 @@ public class JsonParser : MonoBehaviour
         public List<Said> said;
         public Vector4 spokeFor;
     };
+
+    /// <summary>A sentence of the player's, as they remember it.</summary>
+    [Serializable]
+    public class Saying
+    {
+        /// <summary>What was really said, what they say now, and the year it was said.</summary>
+        public string said;
+        public string told;
+        public int year;
+        /// <summary>How much it changed their life.</summary>
+        public int weight;
+        /// <summary>What it is to them (a proverb, a commandment...), the year it became a legend (0: not one yet), and the next
+        /// year it changes.</summary>
+        public string kind;
+        public int since;
+        public int nextYear;
+    }
 
     /// <summary>A word the player said, and how many times.</summary>
     [Serializable]

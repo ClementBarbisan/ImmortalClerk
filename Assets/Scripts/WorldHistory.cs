@@ -121,6 +121,7 @@ public static class WorldHistory
         switch (kind)
         {
             case "end": return 5;
+            case "parting":
             case "secret": return 4;
             case "ruins": return 3;
             case "war":
@@ -139,6 +140,9 @@ public static class WorldHistory
         int discoveries = civ.DiscoveryCount();
         string known = discoveries == 0 ? "They discovered nothing new"
             : discoveries == 1 ? "They made one discovery" : "They made " + discoveries + " discoveries";
+        Civilisation parent = string.IsNullOrEmpty(civ.data.parent) ? null : civs.Find(c => c.name == civ.data.parent);
+        if (parent != null)
+            known = "They left the " + parent.DisplayName + " people in the year " + civ.data.partedYear + ". " + known;
         if (!string.IsNullOrEmpty(civ.data.conqueredBy))
         {
             Civilisation conqueror = civs.Find(c => c.name == civ.data.conqueredBy);

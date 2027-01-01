@@ -70,7 +70,23 @@ public class Player : MonoBehaviour
         CheckEndings();
         if (!_ended)
             Goals.Check(_civilisations);
+        if (!_ended && !_open)
+            PartPeoples();
         _turnText.text = "Year " + turn;
+    }
+
+    /// <summary>A people that has quarrelled long enough becomes two, one a year at most, and never behind a window.</summary>
+    private void PartPeoples()
+    {
+        foreach (Civilisation civ in _civilisations)
+        {
+            Civilisation born = civ.ReadyToPart ? civ.Part() : null;
+            if (born == null)
+                continue;
+            Array.Resize(ref _civilisations, _civilisations.Length + 1);
+            _civilisations[_civilisations.Length - 1] = born;
+            return;
+        }
     }
 
     /// <summary>
