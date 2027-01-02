@@ -426,6 +426,11 @@ class Forge(Backend):
         small.save(out, "JPEG", quality=int(self.config["jpeg_quality"]))
         return base64.b64encode(out.getvalue()).decode("ascii")
 
+    def set_options(self, options):
+        """Changes Forge's settings, leaving out the ones an older Forge doesn't have (it answers error 500 to them)."""
+        known = http_json(self.url + "/sdapi/v1/options")
+        http_json(self.url + "/sdapi/v1/options", {k: v for k, v in options.items() if k in known})
+
     def select_model(self):
         """Points Forge at the checkpoint and its extra modules; Forge wants the modules' full paths."""
         self.make_half_model()
@@ -442,11 +447,11 @@ class Forge(Backend):
         # Forge only reads the 8-bit setting when it loads the model, which a change of its reserve makes it do.
         # A .gguf model is already compressed.
         eight_bits = bool(self.config["eight_bits"]) and not self.config["checkpoint"].lower().endswith(".gguf")
-        http_json(self.url + "/sdapi/v1/options", {
+        self.set_options({
             "forge_unet_storage_dtype": "float8-e4m3fn" if eight_bits else "Automatic",
             "forge_inference_memory": int(self.config["gpu_reserve_mb"]) + 1,
         })
-        http_json(self.url + "/sdapi/v1/options", {
+        self.set_options({
             "sd_model_checkpoint": self.config["checkpoint"],
             "forge_inference_memory": self.config["gpu_reserve_mb"],
             "forge_additional_modules": paths,

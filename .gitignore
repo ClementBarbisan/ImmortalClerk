@@ -72,3 +72,12 @@ Immortal/
 
 # The generation server's installer package (Build-Installer.ps1)
 /Server/Installer/Output/
+
+# What the server installer makes: access keys, private key, certificate, logs, downloads.
+/Server/server_config.local.json
+/Server/*.pem
+/Server/logs/
+/Server/run_server_task.cmd
+/connection.txt
+/downloads/
+/Server/Installer/ImmortalClerkServer/

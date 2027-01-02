@@ -36,15 +36,25 @@ This page has four parts:
 
 1. Get the installer: `Server/Installer/Output/ImmortalClerkServer-Installer.zip`. To make it yourself, see
    [Building the installer](#building-the-installer).
-2. Unzip it on the server computer and double-click **`Install.bat`**. Accept the administrator prompt.
+2. Unzip it where the server should stay (a short path such as `D:\Clerk` is best): it is installed in
+   `ImmortalClerkServer`, next to `Install.bat`. Double-click **`Install.bat`**. Accept the administrator prompt.
 3. Wait. The first time, it downloads Forge, Ollama and their models (about 12 GB). An interrupted download
    resumes where it stopped. Models already on the computer aren't downloaded again: see
    [Models and graphics card](#models-and-graphics-card).
 
    Afterwards, the server starts and Forge installs its own Python packages, which takes 10 to 20 minutes.
-   Follow it in `C:\ImmortalClerkServer\Server\logs\server.log`.
-4. Open **`C:\ImmortalClerkServer\connection.txt`**. It has the server's address, its certificate fingerprint
+   Follow it in `ImmortalClerkServer\Server\logs\server.log`.
+4. Open **`ImmortalClerkServer\connection.txt`**. It has the server's address, its certificate fingerprint
    and, for each player, a key and the exact settings to give them.
+
+**From the game's project**, run `Server\Installer\Install.bat` directly. Nothing is copied: it uses the
+project's own `Server`, `forge` and `ollama` folders (and downloads Forge and Ollama there if they are missing).
+The differences from the tables below:
+
+- `connection.txt` is at the project root, and `New-PlayerKey.ps1` stays in `Server\Installer`.
+- The settings and keys are in `Server\server_config.local.json`, ignored by git, like the certificate.
+  `Server\server_config.json` stays the development settings.
+- `Uninstall.bat -DeleteFiles` deletes nothing there.
 
 Options go after `Install.bat` in a command prompt, for example `Install.bat -Players 4 -PublicHost clerk.example.org`:
 
@@ -53,7 +63,8 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-Players N` | 1 | How many access keys to make, one per player or group. Only used on the first install. |
 | `-PublicHost name` | none | The address players use from the internet: a domain name or your public IP. Used in `connection.txt` and in the certificate. |
 | `-Port N` | 8790 | The TCP port players connect to. |
-| `-InstallDir path` | `C:\ImmortalClerkServer` | Where everything goes. |
+| `-InstallDir path` | `ImmortalClerkServer`, next to `Install.bat`; from the game's project, the project itself | Where everything goes. This and the other folder options accept relative paths, which start from the folder of `Install.bat`. |
+| `-BehindProxy` | off | For a web server or tunnel on the same computer that does the HTTPS (Apache, cloudflared): listen on 127.0.0.1 only, in HTTP, without a firewall rule. Remembered the next times; to go back, set `host` to `0.0.0.0` in the settings file and run the installer again. |
 | `-AtStartup` | off | Start the server with Windows, even when nobody is logged on. By default it starts when you log on. |
 | `-Source folder` | none | Copy `forge` and `ollama` from this folder instead of downloading them. An offline package is found automatically. |
 | `-ForgeFolder` / `-OllamaFolder` | none | Use an existing Forge or Ollama where it is, without copying it. |
@@ -70,10 +81,10 @@ What the installer sets up:
 
 | What | Where |
 | --- | --- |
-| Server, settings, certificate, logs | `C:\ImmortalClerkServer\Server\` |
-| Forge and its model | `C:\ImmortalClerkServer\forge\` |
-| Ollama and its model | `C:\ImmortalClerkServer\ollama\` |
-| Players' connection details | `C:\ImmortalClerkServer\connection.txt` |
+| Server, settings, certificate, logs | `ImmortalClerkServer\Server\` |
+| Forge and its model | `ImmortalClerkServer\forge\` |
+| Ollama and its model | `ImmortalClerkServer\ollama\` |
+| Players' connection details | `ImmortalClerkServer\connection.txt` |
 | Firewall rule (inbound TCP 8790) | Windows Firewall, "ImmortalClerk Generation Server" |
 | Startup task, restarted if it stops | Task Scheduler, "ImmortalClerk Generation Server" |
 
@@ -138,12 +149,13 @@ rent a GPU machine in the cloud and install the server there.
 
 | Task | How |
 | --- | --- |
-| Add a player | `powershell -ExecutionPolicy Bypass -File C:\ImmortalClerkServer\Server\New-PlayerKey.ps1 -PublicHost <name>`, then restart the server. It prints the new player's settings. |
+| Add a player | `powershell -ExecutionPolicy Bypass -File ImmortalClerkServer\Server\New-PlayerKey.ps1 -PublicHost <name>`, then restart the server. It prints the new player's settings. |
 | Remove a player | Delete their key from `"keys"` in `Server\server_config.json`, then restart the server. |
 | Restart | Task Scheduler › "ImmortalClerk Generation Server" › End, then Run. Or restart the computer. |
 | See what it does | `Server\logs\server.log`: one line per picture and story, plus blocked addresses. |
-| Update | Run `Install.bat` from a newer installer. Keys, certificate and hand-edited settings are kept. |
+| Update | Unzip the newer installer over the old one and run `Install.bat`; from another folder, add `-InstallDir <the installed folder>`. Keys, certificate and hand-edited settings are kept. |
 | Uninstall | `Uninstall.bat` removes the task and the firewall rule. `Uninstall.bat -DeleteFiles` also deletes the install folder. |
+| Move it | End the task, move the whole folder, then run `Install.bat` again from its new place. |
 | New certificate | Delete `Server\cert.pem` and `Server\key.pem`, run `Install.bat` again, and send every player the new fingerprint. |
 
 ---
@@ -233,7 +245,7 @@ What protects the server when it's on the internet:
   the others.
 - **Backends stay private.** Forge and Ollama listen only on `127.0.0.1`. Players can't reach them, so they
   can't change Forge's settings or models.
-- **Secret files.** `server_config.json` (the keys), `key.pem` (the certificate's private key) and
+- **Secret files.** `server_config.json` or `server_config.local.json` (the keys), `key.pem` (the certificate's private key) and
   `connection.txt` can be read only by administrators, SYSTEM and the user who installed.
 
 What it doesn't do:

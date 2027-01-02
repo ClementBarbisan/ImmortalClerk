@@ -17,6 +17,10 @@ $project = Split-Path -Parent $server
 $out = Join-Path $here "Output"
 $package = Join-Path $out "ImmortalClerkServer-Installer"
 
+# The server installs next to Install.bat by default: never delete an install made from the package folder.
+if (Test-Path (Join-Path $package "ImmortalClerkServer")) {
+    throw "A server is installed in $package\ImmortalClerkServer. Move the package folder elsewhere before building."
+}
 if (Test-Path $package) { Remove-Item -Recurse -Force $package }
 New-Item -ItemType Directory -Force -Path $package | Out-Null
 foreach ($file in @("Install.bat", "Install-Server.ps1", "Uninstall.bat", "Uninstall-Server.ps1", "New-PlayerKey.ps1", "README.txt")) {

@@ -27,8 +27,10 @@
 #>
 [CmdletBinding()]
 param(
-    # Where everything goes (needs about 20 GB).
-    [string]$InstallDir = "C:\ImmortalClerkServer",
+    # Where everything goes (needs about 20 GB). Like every folder below, a relative path starts from the
+    # folder of this script. Default: run from the game's project (Server\Installer), the project itself, with its
+    # Server, forge and ollama folders; run from an installer package, ImmortalClerkServer next to Install.bat.
+    [string]$InstallDir = "",
     # The TCP port players connect to; forward it on the router.
     [int]$Port = 8790,
     # How many access keys to make (one per player or group), the first time.
@@ -55,6 +57,9 @@ param(
     # The story model. Default: gemma3:4b. Updates keep the one in use, except the old default (llama3.2:3b), which
     # they replace: name it here to keep it.
     [string]$StoryModel = "",
+    # The players come through a web server or tunnel on this computer that does the HTTPS (Apache, cloudflared):
+    # listen on 127.0.0.1 only, in HTTP, with no firewall rule. Remembered the next times.
+    [switch]$BehindProxy,
     # Start the server at Windows startup, even when nobody is logged on (instead of at your logon).
     [switch]$AtStartup,
     # Skip the firewall rule and the startup task (for a test install without administrator rights).
@@ -98,6 +103,9 @@ function Write-Step([string]$text) { Write-Host ""; Write-Host "== $text" -Foreg
 function Write-Note([string]$text) { Write-Host "   $text" }
 function Write-Warn([string]$text) { Write-Host "   ! $text" -ForegroundColor Yellow }
 
+# A relative path starts from the installer's folder, not the current one (System32 after the administrator prompt).
+function Resolve-Folder([string]$path) { return [IO.Path]::GetFullPath([IO.Path]::Combine($Here, $path)).TrimEnd("\") }
+
 function Test-Admin {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     return (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -106,6 +114,7 @@ function Test-Admin {
 # Downloads with curl.exe (built into Windows 10 and 11): progress shown, resumes an interrupted download.
 function Get-File([string]$url, [string]$path) {
     if (Test-Path $path) { Write-Note "Already downloaded: $path"; return }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
     Write-Note "Downloading $url"
     $partial = "$path.part"
     & curl.exe -L --fail --retry 5 --retry-delay 5 -C - -o $partial $url
@@ -353,6 +362,24 @@ function Protect-File([string]$path) {
     if ($LASTEXITCODE -ne 0) { Write-Warn "Couldn't restrict access to $path." }
 }
 
+# Git refuses a repository owned by another account ("dubious ownership"), which stops Forge at startup: what the
+# installer unpacks as administrator belongs to Administrators. Gives Forge's repositories to the account that runs
+# the server. Git only looks at the owner of the repository's folder and of its .git.
+function Set-RepositoryOwner([string]$webui) {
+    $owner = if ($AtStartup) { "S-1-5-32-544" } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    $repos = @($webui) + @("repositories", "extensions" | ForEach-Object {
+        Get-ChildItem (Join-Path $webui $_) -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName })
+    foreach ($repo in $repos) {
+        $git = Join-Path $repo ".git"
+        if (-not (Test-Path $git)) { continue }
+        foreach ($path in @($repo, $git)) {
+            if ((Get-Acl $path).GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $owner) { continue }
+            & icacls.exe $path /setowner "*$owner" /Q | Out-Null
+            if ($LASTEXITCODE -ne 0) { Write-Warn "Couldn't change the owner of ${path}: Forge may stop with 'dubious ownership'." }
+        }
+    }
+}
+
 # ---------------------------------------------------------------- Checks
 
 Write-Host "ImmortalClerk generation server installer" -ForegroundColor Green
@@ -364,7 +391,15 @@ if ($Players -lt 1) { $Players = 1 }
 if (-not $Source -and ((Test-Path (Join-Path $Here "forge\run.bat")) -or (Test-Path (Join-Path $Here "ollama\ollama.exe")))) {
     $Source = $Here
 }
-if ($Source) { $Source = [IO.Path]::GetFullPath($Source) }
+if ($Source) { $Source = Resolve-Folder $Source }
+# In the game's project, the server's files are in the folder above this one; in a package, next to this script.
+$Project = ""
+if (-not (Test-Path (Join-Path $Here "generation_server.py")) -and (Test-Path (Join-Path (Split-Path -Parent $Here) "generation_server.py"))) {
+    $Project = Split-Path -Parent (Split-Path -Parent $Here)
+}
+if (-not $InstallDir) { $InstallDir = if ($Project) { $Project } else { "ImmortalClerkServer" } }
+$InstallDir = Resolve-Folder $InstallDir
+$InProject = $Project -and $InstallDir -eq $Project
 
 Write-Step "Checking the computer"
 $gpu = Get-NvidiaGpu
@@ -377,16 +412,25 @@ else {
         Write-Warn "This NVIDIA driver is too old for Forge (CUDA 12.1): update it."
     }
 }
-$drive = (Split-Path -Qualifier ([IO.Path]::GetFullPath($InstallDir))).TrimEnd(":")
+$drive = (Split-Path -Qualifier $InstallDir).TrimEnd(":")
 $free = (Get-PSDrive $drive).Free / 1GB
 Write-Note ("Free space on {0}: {1:N0} GB" -f $drive, $free)
 if ($free -lt 25 -and -not ($ForgeFolder -and $OllamaFolder)) { Write-Warn "Forge, its model and Ollama need about 20 GB." }
 
-$InstallDir = [IO.Path]::GetFullPath($InstallDir)
+Write-Note "Install folder: $InstallDir"
 $ServerDir = Join-Path $InstallDir "Server"
-$configPath = Join-Path $ServerDir "server_config.json"
+# In the project, server_config.json is in Git and is for running on this computer only: the settings with the keys
+# go to server_config.local.json, which Git ignores. The first time, they start from server_config.json.
+$configName = "server_config.json"
+$oldConfigPath = Join-Path $ServerDir $configName
+if ($InProject) {
+    $configName = "server_config.local.json"
+    if (Test-Path (Join-Path $ServerDir $configName)) { $oldConfigPath = Join-Path $ServerDir $configName }
+}
+$configPath = Join-Path $ServerDir $configName
 $config = $null
-if (Test-Path $configPath) { $config = Get-Content -Raw $configPath | ConvertFrom-Json }
+if (Test-Path $oldConfigPath) { $config = Get-Content -Raw $oldConfigPath | ConvertFrom-Json }
+if ($config -and $configPath -eq $oldConfigPath -and $config.host -in "127.0.0.1", "localhost") { $BehindProxy = $true }
 
 # Whose Ollama and which story model: as asked, else as already set.
 $wasShared = [bool]($config -and $config.ollama -and $config.ollama.start -eq $false)
@@ -408,20 +452,38 @@ if ($StoryModel -notmatch ":") { $StoryModel += ":latest" }
 $storySize = if ($StoryModels[$StoryModel]) { $StoryModels[$StoryModel].GB } else { "its size depends on the model" }
 # Before the long downloads: a shared Ollama that doesn't run stops the install here.
 $sharedModels = if ($Shared) { @(Get-SharedModels) } else { @() }
-New-Item -ItemType Directory -Force -Path $ServerDir, (Join-Path $InstallDir "downloads"), (Join-Path $ServerDir "logs") | Out-Null
+New-Item -ItemType Directory -Force -Path $ServerDir, (Join-Path $ServerDir "logs") | Out-Null
 $Downloads = Join-Path $InstallDir "downloads"
 
 # A running server holds its files: stop it while updating.
-if (-not $NoSystemChanges -and (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+$task = if (-not $NoSystemChanges) { Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
+if ($task) {
+    $oldDir = "$($task.Actions[0].WorkingDirectory)".TrimEnd("\")
+    if ($oldDir -and $oldDir -ne $ServerDir) {
+        Write-Warn "The server was installed in $(Split-Path -Parent $oldDir): this makes a separate install, without its keys."
+        Write-Warn "To update that one instead, run Install.bat -InstallDir `"$(Split-Path -Parent $oldDir)`""
+    }
     Write-Note "Stopping the running server to update it."
     Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    # Ending the task can leave its server running, holding the port with the old settings. Forge and Ollama stay up.
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.CommandLine -match 'generation_server\.py(\s+server_config(\.local)?\.json)?\s*$' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    # Except those of another install folder: this server would use them, with their models and settings.
+    if ($oldDir -and $oldDir -ne $ServerDir) {
+        $oldRoot = Split-Path -Parent $oldDir
+        Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and (
+            $_.ExecutablePath.StartsWith("$oldRoot\forge\", [StringComparison]::OrdinalIgnoreCase) -or
+            $_.ExecutablePath.StartsWith("$oldRoot\ollama\", [StringComparison]::OrdinalIgnoreCase)) } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
 }
 
 # ---------------------------------------------------------------- Models already here
 
 Write-Step "Models"
-$forgeHome = if ($ForgeFolder) { [IO.Path]::GetFullPath($ForgeFolder) } else { Join-Path $InstallDir "forge" }
-$ollamaHome = if ($OllamaFolder) { [IO.Path]::GetFullPath($OllamaFolder) } else { Join-Path $InstallDir "ollama" }
+$forgeHome = if ($ForgeFolder) { (Resolve-Folder $ForgeFolder) } else { Join-Path $InstallDir "forge" }
+$ollamaHome = if ($OllamaFolder) { (Resolve-Folder $OllamaFolder) } else { Join-Path $InstallDir "ollama" }
 $forgeModels = "webui\models\Stable-diffusion"
 # A file of another size is incomplete, or another model under that name: it is replaced.
 $wantImage = (Get-FileSize (Join-Path $forgeHome "$forgeModels\$ModelFile")) -ne $ModelCopies[0].Size
@@ -462,7 +524,7 @@ if ($wantImage -or $wantStory) {
 
 Write-Step "Forge (images)"
 if ($ForgeFolder) {
-    $Forge = [IO.Path]::GetFullPath($ForgeFolder)
+    $Forge = Resolve-Folder $ForgeFolder
     Write-Note "Using Forge where it is: $Forge"
 }
 else {
@@ -476,7 +538,7 @@ else {
     else {
         $archive = Join-Path $Downloads "webui_forge.7z"
         Get-File $ForgeUrl $archive
-        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+        $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
         if (-not (Test-Path $sevenZip)) {
             $sevenZip = Join-Path $Downloads "7zr.exe"
             Get-File $SevenZipUrl $sevenZip
@@ -497,9 +559,21 @@ $userBat = Join-Path $Forge "webui\webui-user.bat"
 if (Test-Path $userBat) {
     $text = [IO.File]::ReadAllText($userBat)
     if ($text -notmatch "COMMANDLINE_ARGS=.*--api") {
-        $text = $text -replace "(?m)^set COMMANDLINE_ARGS=(.*)$", 'set COMMANDLINE_ARGS=$1 --api'
+        $text = $text -replace "(?m)^set COMMANDLINE_ARGS=([^\r\n]*)", 'set COMMANDLINE_ARGS=$1 --api'
         [IO.File]::WriteAllText($userBat, $text)
         Write-Note "Turned on Forge's API."
+    }
+}
+# The Forge package of August 2024 takes every Stable Diffusion 2 model for a "v-prediction" one; SD-Turbo is an
+# "epsilon" one, and its pictures come out as a brown haze. Later versions (prediction_types in loader.py) look at the model.
+$scheduler = Join-Path $Forge "webui\backend\huggingface\stabilityai\stable-diffusion-2-1\scheduler\scheduler_config.json"
+$loader = Join-Path $Forge "webui\backend\loader.py"
+if ((Test-Path $scheduler) -and (Test-Path $loader) -and -not (Select-String -Path $loader -Pattern "prediction_type" -Quiet)) {
+    $text = [IO.File]::ReadAllText($scheduler)
+    $fixed = $text -replace '("prediction_type"\s*:\s*)"v_prediction"', '$1"epsilon"'
+    if ($fixed -ne $text) {
+        [IO.File]::WriteAllText($scheduler, $fixed)
+        Write-Note "Set Forge up for SD-Turbo (restart Forge if it is running)."
     }
 }
 $models = Join-Path $Forge "webui\models\Stable-diffusion"
@@ -529,6 +603,7 @@ if ((Get-FileSize (Join-Path $models $ModelFile)) -ne $ModelCopies[0].Size) {
         if ($downloaded) { Remove-Item -Force $downloaded }
     }
 }
+Set-RepositoryOwner (Join-Path $Forge "webui")
 Write-Note "Model: $ModelFile"
 
 # ---------------------------------------------------------------- Ollama
@@ -540,7 +615,7 @@ if ($Shared) {
     Write-Note "Using the Ollama already on this computer, port $SharedOllamaPort."
 }
 elseif ($OllamaFolder) {
-    $Ollama = [IO.Path]::GetFullPath($OllamaFolder)
+    $Ollama = Resolve-Folder $OllamaFolder
     Write-Note "Using Ollama where it is: $Ollama"
 }
 else {
@@ -603,13 +678,17 @@ Write-Note "Model: $StoryModel"
 # ---------------------------------------------------------------- The server
 
 Write-Step "Generation server"
-foreach ($file in @("generation_server.py", "halve_model.py", "start_server.bat")) {
-    $from = Join-Path $Here $file
-    if (-not (Test-Path $from)) { $from = Join-Path $Here "..\$file" }
-    Copy-Item -Force $from $ServerDir
+if ($InProject) { Write-Note "Using the project's server: $ServerDir" }
+else {
+    foreach ($file in @("generation_server.py", "halve_model.py", "start_server.bat")) {
+        $from = Join-Path $Here $file
+        if (-not (Test-Path $from)) { $from = Join-Path $Here "..\$file" }
+        Copy-Item -Force $from $ServerDir
+    }
+    Copy-Item -Force (Join-Path $Here "New-PlayerKey.ps1") $ServerDir
 }
-Copy-Item -Force (Join-Path $Here "New-PlayerKey.ps1") $ServerDir
 
+if ($BehindProxy) { Write-Note "Listening on this computer only, in HTTP: a web server here passes the players on." }
 $keys = @()
 if ($config -and $config.keys) { $keys = @($config.keys) }
 if ($keys.Count -eq 0) {
@@ -640,7 +719,7 @@ function Get-RelativeOrFull([string]$path) {
 }
 
 $newConfig = [ordered]@{
-    host                    = "0.0.0.0"
+    host                    = $(if ($BehindProxy) { "127.0.0.1" } else { "0.0.0.0" })
     port                    = $Port
     keys                    = $keys
     tls                     = [ordered]@{ cert = "cert.pem"; key = "key.pem" }
@@ -656,6 +735,7 @@ if ($Shared) {
 }
 # These go with whose Ollama it is: not kept when that changes.
 $ollamaOnly = if ($Shared -ne $wasShared) { @("port", "start", "context_tokens", "run_on_cpu") } else { @() }
+if ($BehindProxy) { $newConfig["tls"] = $null }
 # Settings changed by hand are kept (limits, GPU reserve, sampler...).
 if ($config) {
     foreach ($name in @("limits", "web_origins", "request_timeout_seconds", "backend_startup_seconds")) {
@@ -687,13 +767,16 @@ Write-Note "Settings: $configPath"
 
 # ---------------------------------------------------------------- Firewall and startup
 
-$python = Join-Path $Forge "system\python\python.exe"
+# Relative to the server's folder (the script goes there first) when Forge is inside the install.
+$python = (Get-RelativeOrFull $Forge) + "\system\python\python.exe"
 if (-not $NoSystemChanges) {
     Write-Step "Firewall and startup"
     Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
-        -Profile Any -Description "Players of ImmortalClerk reach the generation server (HTTPS, key required)." | Out-Null
-    Write-Note "Opened TCP port $Port in Windows Firewall."
+    if (-not $BehindProxy) {
+        New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
+            -Profile Any -Description "Players of ImmortalClerk reach the generation server (HTTPS, key required)." | Out-Null
+        Write-Note "Opened TCP port $Port in Windows Firewall."
+    }
 
     $run = Join-Path $ServerDir "run_server_task.cmd"
     $lines = @(
@@ -701,7 +784,7 @@ if (-not $NoSystemChanges) {
         "rem Started by the '$TaskName' task: runs the server, its output in logs\server.log.",
         "cd /d `"%~dp0`"",
         "set NoDefaultCurrentDirectoryInExePath=",
-        "`"$python`" -u generation_server.py >> logs\server.log 2>&1"
+        "`"$python`" -u generation_server.py $configName >> logs\server.log 2>&1"
     )
     [IO.File]::WriteAllText($run, ($lines -join "`r`n") + "`r`n")
 
@@ -756,9 +839,18 @@ $out += "  1. On your router, forward TCP port $Port to this computer ($($localI
 $out += "     Give this computer a fixed address on the network (a DHCP reservation in the router)."
 $out += "  2. Find your public address (the router's status page), or use a free dynamic DNS name"
 $out += "     if it changes, and run the installer again with -PublicHost <name>."
-$out += "  3. Add a player: run Server\New-PlayerKey.ps1 (then restart the server)."
+$keyScript = if ($InProject) { "Server\Installer\New-PlayerKey.ps1" } else { "Server\New-PlayerKey.ps1" }
+$out += "  3. Add a player: run $keyScript (then restart the server)."
 $out += ""
 $out += "Logs: $ServerDir\logs\server.log"
+if ($BehindProxy) {
+    $out = @("ImmortalClerk generation server", "===============================", "",
+        "The server listens on this computer only: http://127.0.0.1:$Port",
+        "Players use the HTTPS address of the web server or tunnel in front of it, with no certificate fingerprint.",
+        "Keep this file private: anyone with a key can use this computer's GPU.", "")
+    for ($i = 0; $i -lt $keys.Count; $i++) { $out += "Player $($i + 1) key: $($keys[$i])" }
+    $out += "", "Logs: $ServerDir\logs\server.log"
+}
 $connection = Join-Path $InstallDir "connection.txt"
 [IO.File]::WriteAllText($connection, ($out -join "`r`n") + "`r`n")
 Protect-File $connection

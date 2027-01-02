@@ -8,7 +8,10 @@
 param([string]$PublicHost = "<your public address>")
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$configPath = Join-Path $here "server_config.json"
+# In the game's project, this script is in Server\Installer and the server in the folder above.
+if (-not (Test-Path (Join-Path $here "server_config.json"))) { $here = Split-Path -Parent $here }
+$configPath = Join-Path $here "server_config.local.json"
+if (-not (Test-Path $configPath)) { $configPath = Join-Path $here "server_config.json" }
 $config = Get-Content -Raw $configPath | ConvertFrom-Json
 $bytes = New-Object byte[] 24
 [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
