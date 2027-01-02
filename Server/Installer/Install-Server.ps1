@@ -12,8 +12,8 @@
       where it is, and downloaded only if it isn't there.
     - Runs both models on the GPU if it has room for them, else the stories on the processor.
     - Makes the access keys (one per player), and a self-signed HTTPS certificate.
-    - Opens the port in Windows Firewall and registers a task that starts the server with Windows and restarts
-      it if it stops.
+    - Opens the port in Windows Firewall and registers a task that runs the server and restarts it if it
+      stops. The task only starts by hand, unless -AtStartup is given.
     - Writes connection.txt: what each player puts in the game to connect.
 
     Run it from Install.bat (it asks for administrator rights). Run it again to update the server: the keys and
@@ -60,9 +60,9 @@ param(
     # The players come through a web server or tunnel on this computer that does the HTTPS (Apache, cloudflared):
     # listen on 127.0.0.1 only, in HTTP, with no firewall rule. Remembered the next times.
     [switch]$BehindProxy,
-    # Start the server at Windows startup, even when nobody is logged on (instead of at your logon).
+    # Start the server with Windows, even when nobody is logged on. Without it, the server only starts by hand.
     [switch]$AtStartup,
-    # Skip the firewall rule and the startup task (for a test install without administrator rights).
+    # Skip the firewall rule and the scheduled task (for a test install without administrator rights).
     [switch]$NoSystemChanges,
     # Don't start the server at the end.
     [switch]$NoStart
@@ -765,12 +765,12 @@ else { Write-Note "Stories: on the GPU (-StoriesOn CPU to change it)." }
 foreach ($secret in @($configPath, (Join-Path $ServerDir "key.pem"))) { Protect-File $secret }
 Write-Note "Settings: $configPath"
 
-# ---------------------------------------------------------------- Firewall and startup
+# ---------------------------------------------------------------- Firewall and scheduled task
 
 # Relative to the server's folder (the script goes there first) when Forge is inside the install.
 $python = (Get-RelativeOrFull $Forge) + "\system\python\python.exe"
 if (-not $NoSystemChanges) {
-    Write-Step "Firewall and startup"
+    Write-Step "Firewall and scheduled task"
     Get-NetFirewallRule -DisplayName $FirewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
     if (-not $BehindProxy) {
         New-NetFirewallRule -DisplayName $FirewallRule -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port `
@@ -792,20 +792,20 @@ if (-not $NoSystemChanges) {
     $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c `"$run`"" -WorkingDirectory $ServerDir
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
         -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+    $task = @{ TaskName = $TaskName; Action = $action; Settings = $settings
+        Description = "ImmortalClerk generation server (images and stories for the game), port $Port." }
     if ($AtStartup) {
-        $trigger = New-ScheduledTaskTrigger -AtStartup
-        $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+        $task.Trigger = New-ScheduledTaskTrigger -AtStartup
+        $task.Principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
         Write-Note "The server starts with Windows, even when nobody is logged on."
         if ($Shared) { Write-Warn "This computer's Ollama usually starts when you log on: no stories until then." }
     }
     else {
         $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-        Write-Note "The server starts when $user logs on."
+        $task.Principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+        Write-Note "The server doesn't start with Windows. To start it: Start-ScheduledTask -TaskName `"$TaskName`""
     }
-    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-        -Description "ImmortalClerk generation server (images and stories for the game), port $Port." | Out-Null
+    Register-ScheduledTask @task | Out-Null
 }
 
 # ---------------------------------------------------------------- What players need

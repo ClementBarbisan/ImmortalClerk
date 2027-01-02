@@ -71,8 +71,8 @@ and an HTTPS certificate. It needs an NVIDIA GPU with 6 GB of video memory or mo
    the two models on the computer (SD-Turbo and Gemma 3 4B) and copies them if they are there. It downloads the rest,
    up to about 12 GB, and an interrupted download resumes.
 3. Let Forge finish its own installation, which takes 10 to 20 minutes after the server starts. Follow it in
-   `C:\ImmortalClerkServer\Server\logs\server.log`.
-4. Open `C:\ImmortalClerkServer\connection.txt`. It has the address, the certificate fingerprint and one key per player.
+   `Server\logs\server.log`.
+4. Open `connection.txt` in the install folder. It has the address, the certificate fingerprint and one key per player.
    Send each player only their own key.
 
 For players outside your network, forward TCP port 8790 on your router to the server computer.
@@ -84,18 +84,18 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-Players N` | 1 | How many access keys to make. Only used on the first install. |
 | `-PublicHost name` | none | The address players use from the internet: a domain name or your public IP. |
 | `-Port N` | 8790 | The port players connect to. |
-| `-InstallDir path` | `C:\ImmortalClerkServer` | Where everything goes. |
+| `-InstallDir path` | `ImmortalClerkServer`, next to `Install.bat`; from the game's project, the project itself | Where everything goes. |
 | `-StoriesOn` | Auto | `GPU` or `CPU`: where the story model runs. Auto uses the GPU from 8 GB of video memory, else the processor. Pictures always use the GPU. |
 | `-ShareOllama` | off | Take the stories from the Ollama already running on the computer (`gemma3:4b`, downloaded only if missing), to share one loaded model with other projects. `-OwnOllama` goes back. |
 | `-SearchMinutes N` | 3 | How long to look for the models on the drives. `0` checks only the usual folders. |
-| `-AtStartup` | off | Start with Windows, even when nobody is logged on. By default, the server starts when you log on. |
+| `-AtStartup` | off | Start with Windows, even when nobody is logged on. By default, you start the server by hand. |
 
 To update, run `Install.bat` from a newer installer: keys, certificate and settings are kept. `Uninstall.bat` removes the
-startup task and the firewall rule, and `Uninstall.bat -DeleteFiles` also deletes the files.
+scheduled task and the firewall rule, and `Uninstall.bat -DeleteFiles` also deletes the files.
 
 ### Start the server silently at logon
 
-This is for a server run from the project folder. The installer already registers its own startup task, which has the same
+This is for a server run from the project folder. The installer registers its own task, started by hand, which has the same
 name and shows a console window, so use only one of the two on a computer.
 
 Run this from the project folder. It starts the server now and at every logon, without a window, and restarts it if it

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Removes the generation server's startup task and firewall rule. With -DeleteFiles, also deletes the install
+    Removes the generation server's scheduled task and firewall rule. With -DeleteFiles, also deletes the install
     folder (Forge, Ollama, their models, the keys and the certificate).
     Run from the game's project, it never deletes files: the server's folder is the project itself.
     A relative -InstallDir starts from the folder of this script, as in Install-Server.ps1.
@@ -19,7 +19,7 @@ $name = "ImmortalClerk Generation Server"
 if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -Confirm:$false
-    Write-Host "Removed the startup task."
+    Write-Host "Removed the scheduled task."
 }
 Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 Write-Host "Removed the firewall rule."

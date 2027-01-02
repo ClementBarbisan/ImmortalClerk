@@ -20,7 +20,7 @@ Install
      -InstallDir <folder>          where to install; default ImmortalClerkServer, next to Install.bat
                                    (relative paths start from the folder of Install.bat)
      -AtStartup                    start with Windows even when nobody is logged on
-                                   (default: when you log on)
+                                   (default: you start it by hand, see Start below)
      -StoriesOn GPU (or CPU)       where the story model runs; default: the GPU from 8 GB of video
                                    memory, else the processor (pictures always use the GPU)
      -ShareOllama                  take the stories from the Ollama already running on this computer
@@ -57,8 +57,8 @@ Manage
 - Add a player:     powershell -ExecutionPolicy Bypass -File Server\New-PlayerKey.ps1 -PublicHost <name>
                     then restart the server.
 - Remove a player:  delete their key from "keys" in Server\server_config.json, restart the server.
+- Start:            Task Scheduler > "ImmortalClerk Generation Server" > Run (not started with Windows)
 - Restart:          Task Scheduler > "ImmortalClerk Generation Server" > End, then Run
-                    (or restart the computer).
 - Logs:             Server\logs\server.log
 - Update:           unzip the new installer over this folder and run Install.bat (keys, certificate and
                     settings are kept). From another folder, add -InstallDir <the installed folder>.

@@ -65,7 +65,7 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-Port N` | 8790 | The TCP port players connect to. |
 | `-InstallDir path` | `ImmortalClerkServer`, next to `Install.bat`; from the game's project, the project itself | Where everything goes. This and the other folder options accept relative paths, which start from the folder of `Install.bat`. |
 | `-BehindProxy` | off | For a web server or tunnel on the same computer that does the HTTPS (Apache, cloudflared): listen on 127.0.0.1 only, in HTTP, without a firewall rule. Remembered the next times; to go back, set `host` to `0.0.0.0` in the settings file and run the installer again. |
-| `-AtStartup` | off | Start the server with Windows, even when nobody is logged on. By default it starts when you log on. |
+| `-AtStartup` | off | Start the server with Windows, even when nobody is logged on. By default it only starts by hand. |
 | `-Source folder` | none | Copy `forge` and `ollama` from this folder instead of downloading them. An offline package is found automatically. |
 | `-ForgeFolder` / `-OllamaFolder` | none | Use an existing Forge or Ollama where it is, without copying it. |
 | `-SearchMinutes N` | 3 | How long to look on the drives for models already there. `0` checks only the usual folders. |
@@ -74,7 +74,7 @@ Options go after `Install.bat` in a command prompt, for example `Install.bat -Pl
 | `-OwnOllama` | off | Go back to the server's own Ollama. |
 | `-SharedOllamaPort N` | 11434 | The port of the shared Ollama. |
 | `-StoryModel name` | `gemma3:4b` | Another story model from Ollama's library. Updates keep the one in use, except the old default, `llama3.2:3b`: they replace it unless you name it here. |
-| `-NoSystemChanges` | off | Skip the firewall rule and the startup task. For a test install without administrator rights. |
+| `-NoSystemChanges` | off | Skip the firewall rule and the scheduled task. For a test install without administrator rights. |
 | `-NoStart` | off | Don't start the server at the end. |
 
 What the installer sets up:
@@ -86,7 +86,7 @@ What the installer sets up:
 | Ollama and its model | `ImmortalClerkServer\ollama\` |
 | Players' connection details | `ImmortalClerkServer\connection.txt` |
 | Firewall rule (inbound TCP 8790) | Windows Firewall, "ImmortalClerk Generation Server" |
-| Startup task, restarted if it stops | Task Scheduler, "ImmortalClerk Generation Server" |
+| Task that runs the server, and restarts it if it stops | Task Scheduler, "ImmortalClerk Generation Server" |
 
 ### Models and graphics card
 
@@ -151,7 +151,8 @@ rent a GPU machine in the cloud and install the server there.
 | --- | --- |
 | Add a player | `powershell -ExecutionPolicy Bypass -File ImmortalClerkServer\Server\New-PlayerKey.ps1 -PublicHost <name>`, then restart the server. It prints the new player's settings. |
 | Remove a player | Delete their key from `"keys"` in `Server\server_config.json`, then restart the server. |
-| Restart | Task Scheduler › "ImmortalClerk Generation Server" › End, then Run. Or restart the computer. |
+| Start (it doesn't start with Windows, unless installed with `-AtStartup`) | Task Scheduler › "ImmortalClerk Generation Server" › Run, or `Start-ScheduledTask -TaskName "ImmortalClerk Generation Server"` |
+| Restart | Task Scheduler › "ImmortalClerk Generation Server" › End, then Run. |
 | See what it does | `Server\logs\server.log`: one line per picture and story, plus blocked addresses. |
 | Update | Unzip the newer installer over the old one and run `Install.bat`; from another folder, add `-InstallDir <the installed folder>`. Keys, certificate and hand-edited settings are kept. |
 | Uninstall | `Uninstall.bat` removes the task and the firewall rule. `Uninstall.bat -DeleteFiles` also deletes the install folder. |
@@ -323,7 +324,7 @@ log off.
 The task restarts the server within a minute if it stops. Starting a second copy is harmless: when the port is
 already taken, it writes that to `server.log` and exits.
 
-The installer has its own startup task, with the same name, which runs the server with a console window. Use
+The installer has its own task, with the same name, started by hand, which runs the server with a console window. Use
 one or the other on a given computer.
 
 ### Which pictures the game asks for
