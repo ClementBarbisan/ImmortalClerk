@@ -33,7 +33,7 @@ public partial class Civilisation
         if (now == null)
             return;
         // On the Player: this civilisation is inactive while another one's window is open.
-        Player.Instance.StartCoroutine(SelfPortraits.Paint(_imageGenerator, gameObject.name, DisplayName, data.artCulture,
+        Player.Instance.StartCoroutine(SelfPortraits.PaintWithRetries(_imageGenerator, gameObject.name, DisplayName, data.artCulture,
             now, before));
         if (_journal != null)
             _journal.Refresh();
@@ -82,7 +82,7 @@ public partial class Civilisation
         }
         if (LatestPortrait == null || done)
             return;
-        Player.Instance.StartCoroutine(SelfPortraits.Paint(_imageGenerator, gameObject.name, DisplayName, data.artCulture,
+        Player.Instance.StartCoroutine(SelfPortraits.PaintWithRetries(_imageGenerator, gameObject.name, DisplayName, data.artCulture,
             LatestPortrait, data.portraits.Count > 1 ? data.portraits[data.portraits.Count - 2] : null));
     }
 

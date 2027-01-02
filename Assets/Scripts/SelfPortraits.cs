@@ -16,6 +16,9 @@ public static class SelfPortraits
     /// one from the plain house it starts from.</summary>
     private const float Change = 0.72f, FirstChange = 0.75f;
 
+    /// <summary>Seconds before asking again for a picture that couldn't be made, one per new try.</summary>
+    private static readonly float[] Retries = { 15f, 60f, 180f, 600f };
+
     private static readonly string[] Kinds = { "temple", "village hall", "observatory", "fortress" };
     private static readonly string[] Lights = { "golden", "green", "blue", "red" };
     private static readonly Color[] Skies =
@@ -126,6 +129,21 @@ public static class SelfPortraits
             UnityEngine.Object.Destroy(house);
         }
         PendingPictures.End(path);
+    }
+
+    /// <summary>Paints a building, and asks again a few times when it can't be made (the server was down, refused or
+    /// was too busy). Takes up to a quarter of an hour: not for what waits for the picture.</summary>
+    public static IEnumerator PaintWithRetries(TechImageGenerator generator, string people, string name, string culture,
+        JsonParser.Portrait portrait, JsonParser.Portrait before)
+    {
+        for (int i = 0; ; i++)
+        {
+            yield return Paint(generator, people, name, culture, portrait, before);
+            if (generator == null || !generator.enabled || i >= Retries.Length || Get(people, portrait.year) != null)
+                yield break;
+            Debug.Log("[Self] " + name + ", year " + portrait.year + ": no picture, asking again in " + Retries[i] + " s.");
+            yield return new WaitForSecondsRealtime(Retries[i]);
+        }
     }
 
     public static string ClerkPath => Path.Combine(TechImageGenerator.ImageFolder("_clerk"), "mirror.png");
